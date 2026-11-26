@@ -1,76 +1,57 @@
 # ISE 555 HW7 Question 5: Persian Gulf oil as a minimum-cost network flow problem
-# Run from the repo root:  julia Homework/HW7/Q5.jl
+# Uses HiGHS, not CBC, because we need the shadow prices on the canal and pipeline capacity.
+#
+# Nodes: 1 Persian Gulf (supply 30), 2 Suez, 3 Port Said, 4 Alexandria (pass-through),
+#        5 Rotterdam (demand 8), 6 Marseilles (demand 18), 7 Naples (demand 4)
+# Flows are in millions of barrels; costs are $/barrel, so the objective is in $ millions.
+# The canal (f23) and pipeline (f24) capacities are the 35% large-tanker rule and the
+# pipeline limit, written as variable bounds.
+
 using JuMP, HiGHS
-
-# ---- Network: nodes are places, arcs are shipping legs ----
-# Units: millions of barrels; costs in $ per barrel, so the objective is in $ millions.
-nodes  = ["Persian Gulf", "Suez", "Port Said", "Alexandria", "Rotterdam", "Marseilles", "Naples"]
-# net supply (+) or demand (-) at each node
-supply = [30, 0, 0, 0, -8, -18, -4]
-
-#        name                    from  to  $/bbl  capacity
-arcs = [("Cape -> Rotterdam",      1,   5,  2.20,  Inf),   # (i) around Africa
-        ("Cape -> Marseilles",     1,   6,  2.40,  Inf),
-        ("Cape -> Naples",         1,   7,  2.45,  Inf),
-        ("Gulf -> Suez",           1,   2,  0.35,  Inf),   # (ii) and (iii) share this leg
-        ("Suez Canal",             2,   3,  0.25,  Inf),   # (ii) canal, limit added below
-        ("Port Said -> Rotterdam", 3,   5,  0.30,  Inf),
-        ("Port Said -> Marseilles",3,   6,  0.23,  Inf),
-        ("Port Said -> Naples",    3,   7,  0.20,  Inf),
-        ("Suez pipeline",          2,   4,  0.17,  10 ),   # (iii) pipeline, 10 million cap
-        ("Alexandria -> Rotterdam",4,   5,  0.28,  Inf),
-        ("Alexandria -> Marseilles",4,  6,  0.22,  Inf),
-        ("Alexandria -> Naples",   4,   7,  0.20,  Inf)]
-canal = 5                       # index of the Suez Canal arc
-large_tanker_share = 0.35       # 35% of the oil leaving the Gulf can't use the canal
 
 m = Model(HiGHS.Optimizer)
 
-# ---- Decision variables ----
-# f[k] = millions of barrels shipped on arc k, between 0 and the arc's capacity
-@variable(m, 0 <= f[k = eachindex(arcs)] <= arcs[k][5])
+@variable(m, f12>=0)          # Gulf -> Suez, 0.35
+@variable(m, f15>=0)          # Gulf -> Rotterdam (Cape), 2.20
+@variable(m, f16>=0)          # Gulf -> Marseilles (Cape), 2.40
+@variable(m, f17>=0)          # Gulf -> Naples (Cape), 2.45
+@variable(m, 0<=f23<=19.5)    # Suez Canal, 0.25, large tankers excluded: cap (1-0.35)*30
+@variable(m, 0<=f24<=10)      # Suez pipeline, 0.17, capacity 10
+@variable(m, f35>=0)          # Port Said -> Rotterdam, 0.30
+@variable(m, f36>=0)          # Port Said -> Marseilles, 0.23
+@variable(m, f37>=0)          # Port Said -> Naples, 0.20
+@variable(m, f45>=0)          # Alexandria -> Rotterdam, 0.28
+@variable(m, f46>=0)          # Alexandria -> Marseilles, 0.22
+@variable(m, f47>=0)          # Alexandria -> Naples, 0.20
 
-# ---- Objective ----
-# minimize total shipping cost = sum of ($/bbl) * flow
-@objective(m, Min, sum(arcs[k][4] * f[k] for k in eachindex(arcs)))
+@objective(m, Min, 0.35f12+2.20f15+2.40f16+2.45f17+0.25f23+0.17f24
+                   +0.30f35+0.23f36+0.20f37+0.28f45+0.22f46+0.20f47)
 
-# ---- Constraints ----
-# flow balance at every node: flow out - flow in = net supply
-#   Gulf ships out 30; Suez, Port Said, Alexandria pass oil through (out = in);
-#   each port takes in its demand
-@constraint(m, balance[n in eachindex(nodes)],
-    sum(f[k] for k in eachindex(arcs) if arcs[k][2] == n) -
-    sum(f[k] for k in eachindex(arcs) if arcs[k][3] == n) == supply[n])
+@constraint(m, f12+f15+f16+f17 == 30)   # Gulf supply
+@constraint(m, f23+f24-f12 == 0)        # Suez balance
+@constraint(m, f35+f36+f37-f23 == 0)    # Port Said balance
+@constraint(m, f45+f46+f47-f24 == 0)    # Alexandria balance
+@constraint(m, f15+f35+f45 == 8)        # Rotterdam demand
+@constraint(m, f16+f36+f46 == 18)       # Marseilles demand
+@constraint(m, f17+f37+f47 == 4)        # Naples demand
 
-# large tankers: at most 65% of the oil leaving the Gulf can go through the canal
-#   canal flow <= (1 - 0.35) * 30 = 19.5
-@constraint(m, canal_limit, f[canal] <= (1 - large_tanker_share) * supply[1])
-
-# ---- Solve and report ----
-print(m)          # check the model reads the way you wrote it on paper
+print(m)
+println("")
 optimize!(m)
-println(termination_status(m))
-println("Total cost: \$", round(objective_value(m), digits = 3), " million")
-
 println()
-println(rpad("Arc", 26), rpad("Flow (M bbl)", 14), "Cost (\$M)")
-for k in eachindex(arcs)
-    v = value(f[k])
-    v > 1e-6 && println(rpad(arcs[k][1], 26), rpad(round(v, digits = 2), 14), round(arcs[k][4] * v, digits = 3))
-end
-
-# Delivered cost per barrel along each full route, to see why the solver chose what it did
+println("objective value: ", objective_value(m))
+println("f12 = ", value(f12))
+println("f15 = ", value(f15))
+println("f16 = ", value(f16))
+println("f17 = ", value(f17))
+println("f23 = ", value(f23))
+println("f24 = ", value(f24))
+println("f35 = ", value(f35))
+println("f36 = ", value(f36))
+println("f37 = ", value(f37))
+println("f45 = ", value(f45))
+println("f46 = ", value(f46))
+println("f47 = ", value(f47))
 println()
-println("Full-route cost per barrel (\$)")
-ports = ["Rotterdam", "Marseilles", "Naples"]
-for (j, port) in enumerate(ports)
-    cape     = arcs[j][4]
-    via_can  = 0.35 + 0.25 + arcs[5 + j][4]
-    via_pipe = 0.35 + 0.17 + arcs[9 + j][4]
-    println("  ", rpad(port, 12), "Cape ", cape, "   canal ", round(via_can, digits = 2),
-            "   pipeline ", round(via_pipe, digits = 2))
-end
-
-println()
-println("Canal limit shadow price:    ", round(dual(canal_limit), digits = 3), " \$/bbl")
-println("Pipeline capacity shadow price: ", round(reduced_cost(f[9]), digits = 3), " \$/bbl")
+println("canal shadow price (reduced cost f23)    = ", reduced_cost(f23))
+println("pipeline shadow price (reduced cost f24)  = ", reduced_cost(f24))

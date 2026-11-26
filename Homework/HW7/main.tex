@@ -28,7 +28,7 @@
 \begin{document}
 \maketitle
 
-Solution files: one Julia/JuMP script per question (\texttt{Q1.jl}, \texttt{Q2.jl}, \ldots), solved with HiGHS.
+Solution files: one Julia/JuMP script per question (\texttt{Q1.jl}, \texttt{Q2.jl}, \ldots). Q1 and Q2 are solved with CBC; Q3--Q5 need constraint duals or reduced costs, which CBC doesn't report, so those use HiGHS.
 
 \section*{Question 1}
 Let $x_{sd}$ = number of nurses on shift $s$ in department $d$, where $s = 1, 2, 3$ is the first, second, and third shift and $d = 1, 2, 3$ is Emergency, Intensive Care, and Pediatrics. There are no wage costs, so every nurse counts the same, and the objective is to minimize the total number of nurses. Bounds $L_{sd}$ and $U_{sd}$ are the staffing bounds from the handout's table.
@@ -63,17 +63,11 @@ Min    & 13 & 32 & 22 &    & \\
 \end{tabular}
 \end{center}
 
-\textbf{Numerical Check}
+Every cell is inside its staffing bounds, and all three shift minimums plus the Intensive Care and Pediatrics minimums are binding; Emergency has 2 nurses of slack ($15 \ge 13$).
 
-Every cell is inside its staffing bounds. All three shift minimums and the Intensive Care and Pediatrics minimums are binding. Emergency has 2 nurses of slack ($15 \ge 13$).
+For a lower bound, the shift minimums alone sum to $26 + 24 + 19 = 69$ and every nurse works exactly one shift, so $Z \ge 69$ no matter how the nurses are split by department. The solution reaches 69, so it's optimal (not the only optimal schedule, though -- other splits of 69 nurses satisfy the department minimums too).
 
-\textbf{Optimality Certificate}
-
-The department minimums sum to $13 + 32 + 22 = 67$ and the shift minimums sum to $26 + 24 + 19 = 69$. Every nurse works exactly one shift, so the shift minimums alone require $Z \ge 69$. The solution reaches $Z = 69$, so it is optimal. Other schedules with 69 nurses also exist, so the optimum is not unique.
-
-\textbf{Divisibility}
-
-The LP solution is already whole numbers, so rounding is not necessary. Each nurse is counted once in a row sum and once in a column sum, which is the same structure as a transportation problem, so integer data gives an integer solution.
+The solution came out integer on its own, so there's nothing to round. That's not a coincidence: summing once per row and once per column is the same constraint structure as a transportation problem, and those always give integer solutions from integer data.
 
 \needspace{12\baselineskip}\section*{Question 2}
 Let $x_i$ = number of drivers assigned to shift $i$, for $i = 1, \dots, 7$, numbered in the handout's order. This is a set covering problem: every hour from 9:00 to 5:00 must be covered by at least one chosen shift. The shift times do not appear in the variables; they decide which $x_i$ appear in each hour's constraint. Shift $i$ covers the hour starting at $h$ when it starts at or before $h$ and ends after $h$.
@@ -142,17 +136,11 @@ Hour & On duty & Shifts Active \\
 \end{tabular}
 \end{center}
 
-\textbf{Numerical Check}
+Shift 1 covers 9:00--1:00, shift 6 covers 1:00--4:00, and shift 7 covers 4:00--5:00 -- every hour has exactly one driver, no overlap, cost $60 + 44 + 18 = 122$.
 
-Shift 1 covers 9:00--1:00, shift 6 covers 1:00--4:00, and shift 7 covers 4:00--5:00, so every hour has exactly one driver and there is no overlap. Cost: $60 + 44 + 18 = 122$.
+To see why nothing cheaper works: the 11--12 slot only has shift 1 on duty, so $x_1 = 1$ is forced (\$60) whether or not it's optimal. That leaves 1:00--5:00 to cover. Shift 4 alone does it for \$76, but shifts 6 and 7 together do it for \$62, which beats every other pairing (shift 3 + 5 is \$82, shift 5 + 6 is \$84). So \$122 is the best this structure allows.
 
-\textbf{Optimality Certificate}
-
-The 11--12 constraint is $x_1 \ge 1$, and shift 1 is the only shift on duty then, so $x_1 = 1$ is forced at a cost of \$60. Shift 1 ends at 1:00, so the hours 1--5 still need covering. Using shift 4 alone costs \$76. Without shift 4, the 1--2 hour needs shift 3 or 6, the 3--4 hour needs shift 5 or 6, and the 4--5 hour needs shift 5 or 7. The cheapest combinations are shifts 6 and 7 (\$62), shifts 3 and 5 (\$82), and shifts 5 and 6 (\$84). The cheapest is shifts 6 and 7 at \$62, below \$76, so $Z^* = 60 + 62 = \$122$.
-
-\textbf{Divisibility}
-
-The LP solution is already whole numbers, so rounding is not necessary. Each shift covers a block of consecutive hours, so in the constraint matrix each column's 1s are consecutive. Matrices with this structure always give integer LP solutions when the right-hand sides are integers.
+This also came out integer without rounding, which again isn't luck -- each shift is a block of consecutive hours, so every column of the constraint matrix has its 1s consecutive, and that structure guarantees an integer LP solution whenever the right-hand sides are integers.
 
 \needspace{12\baselineskip}\section*{Question 3}
 The project is drawn as an activity-on-arc network: each arc is an activity, with its duration in days, and each node is an event, the moment when every activity entering it has finished. An activity leaves the node where exactly its predecessors are done. Two dummy arcs (0 days, dashed) are needed because D and E share some predecessors with other activities but not all. G's predecessors B and F are already required by C, so G only has to wait for C. The critical path is drawn thick.
@@ -215,9 +203,7 @@ Subject to:
 
 \textbf{The optimal solution is $Z^* = 26$ days, with critical path A $\to$ F $\to$ E $\to$ C $\to$ G.} Event times: $t_1 = 0$, $t_2 = 4$, $t_3 = 7$, $t_4 = 11$, $t_5 = 20$, $t_6 = 22$, $t_7 = 26$.
 
-\textbf{Numerical Check}
-
-A forward pass gives each event's earliest time and a backward pass from day 26 gives its latest time. An activity's slack is its end node's latest time, minus its start node's earliest time, minus its duration.
+A forward pass gives each event's earliest time and a backward pass from day 26 gives its latest time; an activity's slack is its end node's latest time minus its start node's earliest time minus its duration.
 
 \begin{center}
 \begin{tabular}{cccrrr}
@@ -237,11 +223,9 @@ G & $6 \to 7$ & 4 & 22 & 26 & 0 \\
 
 The activities with zero slack, A, F, E, C, and G, form the critical path. B can start up to 4 days late and D up to 6 days late without delaying the project.
 
-\textbf{Optimality Certificate}
+Adding up the constraints along A, F, E, C, G gives $t_7 \ge t_1 + 4 + 7 + 9 + 2 + 4 = 26$, so 26 days is a hard lower bound on the finish time, and the LP reaches it, so it's optimal. Every other path is shorter (B, dummy, E, C, G is 22 days; B, D, C, G is 20), which matches the dual values: 1 on A, F, E, C, G and 0 everywhere else.
 
-Adding the constraints along the path A, F, E, C, G gives $t_7 \ge t_1 + 4 + 7 + 9 + 2 + 4 = 26$, so no schedule can finish before day 26. The LP reaches $t_7 = 26$, so it is optimal. Every other start-to-finish path is shorter; the next longest are B, dummy, E, C, G at 22 days and B, D, C, G at 20 days. The LP dual values agree: they are 1 on the arcs A, F, E, C, G and 0 on every other arc.
-
-Note that the B constraint is also tight in the solver's answer ($t_3 = 7 = t_1 + 7$), but B has 4 days of slack. Event 3 is not on the critical path, so its time is not fixed, and any value from 7 to 11 is optimal. The critical path is read from the dual values, not from which constraints happen to be tight.
+One wrinkle: the solver's $t_3 = 7$ also makes the B constraint tight, even though B has 4 days of slack. Event 3 isn't on the critical path, so nothing pins its time down -- any value from 7 to 11 would be just as optimal. That's why the critical path should be read off the dual values and not off which constraints happen to be tight in whatever solution the solver returns.
 
 \needspace{12\baselineskip}\section*{Question 4}
 This is a transportation problem: each plant is a supply node, each market is a demand node, and every plant--market pair is an arc. Let $x_{pk}$ = cars (in millions) shipped from plant $p$ to market $k$, with $p = 1, 2, 3$ for Northwest, Midwest, and Southeast and $k = 1, \dots, 4$ for Southwest, West, East, and Northeast. Let $d_{pk}$ be the distance in miles. Total capacity and total demand are both 5.9 million, so the problem is balanced and every plant ships its full capacity.
@@ -328,9 +312,7 @@ Received  & 1.2 & 2.0 & 1.5 & 1.2 & 5.9 \\
 
 With cost proportional to distance squared, \textbf{the optimal plan is exactly the same as in part (a)}, with $Z^* = 7.646 \times 10^{12}$ car-miles$^2$ (in millions of cars times squared miles, times a constant).
 
-\textbf{Optimality Certificate}
-
-The reduced cost of an unused route is how much the total would go up for each car moved onto it. In both parts every unused route has a positive reduced cost, so neither plan can be improved and each is the only optimal plan, not one of several ties.
+A route's reduced cost is how much the total would go up for each car moved onto it. Every unused route has a positive reduced cost in both parts, so neither plan can be improved, and each is the only optimal plan rather than one of several ties.
 
 \begin{center}
 \begin{tabular}{lrr}
@@ -429,8 +411,6 @@ Total                        &      & 25.015 \\
 
 Rotterdam gets 7.5 million barrels by pipeline and 0.5 million around the Cape; Marseilles gets 15.5 by canal and 2.5 by pipeline; Naples gets all 4 by canal.
 
-\textbf{Numerical Check}
-
 The full cost per barrel of each route, from the Gulf to the port, is:
 
 \begin{center}
@@ -447,12 +427,8 @@ Naples     & 2.45 & 0.80 & 0.72 \\
 
 The pipeline is cheapest to every port and the Cape is by far the most expensive, so the pipeline (10) and the canal (19.5) are both used to their limits. That covers 29.5 million barrels, and the last 0.5 million has to go around the Cape. The Cape route costs the least extra (compared with the canal) for Rotterdam, \$1.30 per barrel, so the Cape oil goes there. The pipeline saves the most over the canal for Rotterdam (\$0.10), then Marseilles (\$0.09), then Naples (\$0.08), so it fills Rotterdam's remaining 7.5 first and sends its last 2.5 to Marseilles. Every node balances: Suez takes in 29.5 and sends out $19.5 + 10$; each port receives exactly its demand.
 
-\textbf{Shadow Prices}
+The canal limit has a shadow price of \$1.31/bbl (one more barrel allowed through would displace a Cape barrel and save that much) and the pipeline's is \$1.40/bbl. Both limits are binding, and expanding the pipeline would save slightly more per barrel than loosening the canal limit would.
 
-The canal limit has a shadow price of \$1.31 per barrel: one more barrel allowed through the canal would replace one barrel around the Cape and save \$1.31. The pipeline capacity has a shadow price of \$1.40 per barrel. Both limits are binding, and expanding the pipeline would save slightly more per barrel than relaxing the canal limit.
-
-\textbf{Another reading of the 35\% rule}
-
-If the large tankers had to go around the Cape (so at least $0.35 \times 30 = 10.5$ million barrels take the Cape route), the optimal cost rises to \$38.765 million. This model assumes large tankers can unload into the pipeline at Suez, since the handout only says they cannot pass through the canal.
+One assumption worth flagging: the model lets large tankers that can't use the canal still unload into the pipeline at Suez, since the handout only says they can't pass through the canal itself. If instead they had to go around the Cape entirely (at least $0.35 \times 30 = 10.5$ million barrels on the Cape route), the cost rises to \$38.765 million.
 
 \end{document}

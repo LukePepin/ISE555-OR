@@ -1,54 +1,40 @@
-# ISE 555 HW7 Question 1: nurse staffing
-# Run from the repo root:  julia Homework/HW7/Q1.jl
-using JuMP, HiGHS
+# ISE 555 HW7 Question 1: nurse staffing, solved with the CBC MILP solver
 
-# ---- Data from the handout ----
-depts  = ["Emergency", "Intensive Care", "Pediatrics"]
-shifts = ["First", "Second", "Third"]
+using JuMP, Cbc
 
-# Staffing bounds: rows = shift (First, Second, Third), columns = dept (E, IC, P)
-L = [6 11  7;
-     4 11  7;
-     2 10  5]
-U = [8 12 12;
-     6 12 12;
-     4 12  7]
+m = Model(Cbc.Optimizer)
 
-dept_min  = [13, 32, 22]   # E, IC, P
-shift_min = [26, 24, 19]   # First, Second, Third
+# x[shift][dept]: shift 1/2/3 = First/Second/Third, dept 1/2/3 = Emergency/Intensive Care/Pediatrics
+@variable(m, 6<=x11<=8)
+@variable(m, 11<=x12<=12)
+@variable(m, 7<=x13<=12)
+@variable(m, 4<=x21<=6)
+@variable(m, 11<=x22<=12)
+@variable(m, 7<=x23<=12)
+@variable(m, 2<=x31<=4)
+@variable(m, 10<=x32<=12)
+@variable(m, 5<=x33<=7)
 
-m = Model(HiGHS.Optimizer)
+@objective(m, Min, x11+x12+x13+x21+x22+x23+x31+x32+x33)
 
-# ---- Decision variables ----
-# x[s,d] = nurses on shift s in department d
-#   s: 1 = First, 2 = Second, 3 = Third
-#   d: 1 = Emergency, 2 = Intensive Care, 3 = Pediatrics
-# Staffing bounds from the chart: L[s,d] <= x[s,d] <= U[s,d], e.g. 6 <= x11 <= 8
-@variable(m, L[s,d] <= x[s=1:3, d=1:3] <= U[s,d])
+@constraint(m, x11+x21+x31 >= 13)   # Emergency minimum
+@constraint(m, x12+x22+x32 >= 32)   # Intensive Care minimum
+@constraint(m, x13+x23+x33 >= 22)   # Pediatrics minimum
+@constraint(m, x11+x12+x13 >= 26)   # First shift minimum
+@constraint(m, x21+x22+x23 >= 24)   # Second shift minimum
+@constraint(m, x31+x32+x33 >= 19)   # Third shift minimum
 
-# ---- Objective ----
-# minimize z = sum of all x[s,d]
-@objective(m, Min, sum(x[s,d] for s in 1:3, d in 1:3))
-
-# ---- Constraints ----
-# Department minimums (sum down each column)
-@constraint(m, x[1,1] + x[2,1] + x[3,1] >= 13)   # emergency:      x11 + x21 + x31 >= 13
-@constraint(m, x[1,2] + x[2,2] + x[3,2] >= 32)   # intensive care: x12 + x22 + x32 >= 32
-@constraint(m, x[1,3] + x[2,3] + x[3,3] >= 22)   # pediatrics:     x13 + x23 + x33 >= 22
-
-# Shift minimums (sum across each row)
-@constraint(m, x[1,1] + x[1,2] + x[1,3] >= 26)   # first shift:    x11 + x12 + x13 >= 26
-@constraint(m, x[2,1] + x[2,2] + x[2,3] >= 24)   # second shift:   x21 + x22 + x23 >= 24
-@constraint(m, x[3,1] + x[3,2] + x[3,3] >= 19)   # third shift:    x31 + x32 + x33 >= 19
-
-# ---- Solve and report ----
-print(m)          # check the model reads the way you wrote it on paper
+print(m)
+println("")
 optimize!(m)
-println(termination_status(m))
-println("Total nurses: ", objective_value(m))
-println("Output [Emergency, Intensive, Pediatrics]")
-
-X = value.(x)
-for s in 1:3
-    println(shifts[s], " shift: ", X[s,:])
-end
+println()
+println("objective value: ", objective_value(m))
+println("x11 = ", value(x11))
+println("x12 = ", value(x12))
+println("x13 = ", value(x13))
+println("x21 = ", value(x21))
+println("x22 = ", value(x22))
+println("x23 = ", value(x23))
+println("x31 = ", value(x31))
+println("x32 = ", value(x32))
+println("x33 = ", value(x33))

@@ -1,77 +1,52 @@
 # ISE 555 HW7 Question 3: critical path as a linear program (activity on arc)
-# Run from the repo root:  julia Homework/HW7/Q3.jl
+# Uses HiGHS, not CBC, because we need the constraint duals to read off the critical path.
+
 using JuMP, HiGHS
-
-# ---- Data from the handout ----
-activities  = ["A", "B", "C", "D", "E", "F", "G"]
-duration    = [ 4,   7,   2,   7,   9,   7,   4 ]     # days
-predecessor = [ [],              # A: none
-                [],              # B: none
-                ["D", "E"],      # C
-                ["A", "B"],      # D
-                ["B", "F"],      # E
-                ["A"],           # F
-                ["B", "C", "F"]  # G (C already needs B and F, so G only has to wait for C)
-              ]
-
-# ---- Network: arcs are activities, nodes are events ----
-# Node j = the moment everything listed has finished:
-#   1: start   2: A   3: A, B   4: A, B, F   5: D, E   6: C   7: G (finish)
-# Dummy arcs (0 days) carry "finished" information forward:
-#   dummy1 (2->3) lets D wait for A as well as B
-#   dummy2 (3->4) lets E wait for B as well as F
-#        name      from  to  days
-arcs = [("A",       1,   2,   4),
-        ("B",       1,   3,   7),
-        ("dummy1",  2,   3,   0),
-        ("F",       2,   4,   7),
-        ("dummy2",  3,   4,   0),
-        ("D",       3,   5,   7),
-        ("E",       4,   5,   9),
-        ("C",       5,   6,   2),
-        ("G",       6,   7,   4)]
-nodes = 1:7
 
 m = Model(HiGHS.Optimizer)
 
-# ---- Decision variables ----
-# t[j] = time (days) at which event j happens
-@variable(m, t[nodes] >= 0)
+# t_j = time (days) at which event j happens, j = 1..7 (see main.tex for what each event is)
+@variable(m, t1>=0)
+@variable(m, t2>=0)
+@variable(m, t3>=0)
+@variable(m, t4>=0)
+@variable(m, t5>=0)
+@variable(m, t6>=0)
+@variable(m, t7>=0)
 
-# ---- Objective ----
-# project starts at day 0; minimize the finish time
-@constraint(m, t[1] == 0)
-@objective(m, Min, t[7])
+@constraint(m, t1 == 0)
+@objective(m, Min, t7)
 
-# ---- Constraints ----
-# one per arc (i -> j, d days): event j can't happen until the activity on that arc is done
-#   t[j] >= t[i] + d
-@constraint(m, arc[k = eachindex(arcs)], t[arcs[k][3]] >= t[arcs[k][2]] + arcs[k][4])
+# one constraint per arc, t_j >= t_i + duration
+cA = @constraint(m, t2 >= t1+4)
+cB = @constraint(m, t3 >= t1+7)
+cDummy1 = @constraint(m, t3 >= t2)
+cF = @constraint(m, t4 >= t2+7)
+cDummy2 = @constraint(m, t4 >= t3)
+cD = @constraint(m, t5 >= t3+7)
+cE = @constraint(m, t5 >= t4+9)
+cC = @constraint(m, t6 >= t5+2)
+cG = @constraint(m, t7 >= t6+4)
 
-# ---- Solve and report ----
-print(m)          # check the model reads the way you wrote it on paper
+print(m)
+println("")
 optimize!(m)
-println(termination_status(m))
-println("Project length: ", objective_value(m), " days")
-
 println()
-println("Event times")
-for j in nodes
-    println("  t[$j] = ", value(t[j]))
-end
-
-# Critical arcs: a tight constraint alone is not enough (an event off the critical path can
-# land on a tight value by chance). The dual value is 1 exactly on the arcs of the longest
-# start-to-finish chain, so use that instead.
+println("objective value: ", objective_value(m))
+println("t1 = ", value(t1))
+println("t2 = ", value(t2))
+println("t3 = ", value(t3))
+println("t4 = ", value(t4))
+println("t5 = ", value(t5))
+println("t6 = ", value(t6))
+println("t7 = ", value(t7))
 println()
-println("Arc       From  To  Days  Dual  Critical")
-for k in eachindex(arcs)
-    name, i, j, d = arcs[k]
-    y = abs(round(dual(arc[k]), digits = 2))          # abs() clears -0.0
-    println(rpad(name, 10), rpad(i, 6), rpad(j, 4), rpad(d, 6), rpad(y, 6), y > 0.5 ? "yes" : "")
-end
-
-critical = [arcs[k][1] for k in eachindex(arcs)
-            if dual(arc[k]) > 0.5 && !startswith(arcs[k][1], "dummy")]
-println()
-println("Critical path: ", join(critical, " -> "))
+println("dual A      = ", dual(cA))
+println("dual B      = ", dual(cB))
+println("dual dummy1 = ", dual(cDummy1))
+println("dual F      = ", dual(cF))
+println("dual dummy2 = ", dual(cDummy2))
+println("dual D      = ", dual(cD))
+println("dual E      = ", dual(cE))
+println("dual C      = ", dual(cC))
+println("dual G      = ", dual(cG))
