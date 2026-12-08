@@ -1,0 +1,129 @@
+\documentclass{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{parskip}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{needspace}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+% Uncertain reading from the scan. Prints red until you fix it against the paper.
+\newcommand{\unclear}[1]{\textcolor{red}{[#1?]}}
+
+% Branch and bound tree (Question 1). Usage, inside a tikzpicture:
+%   \node[bb] (s0) at (0,0) {$S_0$\\$x=(\dots)$\\$z=\dots$};
+%   \draw[edge] (s0) -- node[el] {$x_1 \le 2$} (s1);
+\tikzset{
+  bb/.style={draw, rounded corners, align=center, font=\scriptsize, inner sep=3pt, fill=white},
+  edge/.style={-{Stealth[length=2mm]}, thick},
+  el/.style={font=\scriptsize, fill=white, inner sep=1pt}
+}
+
+% Gantt chart (Question 2): \gtask{row}{start}{end}{colour}{label}; row 1 is the top machine
+\newcommand{\gtask}[5]{%
+  \fill[#4] (#2,-#1+0.12) rectangle (#3,-#1+0.88);
+  \draw (#2,-#1+0.12) rectangle (#3,-#1+0.88);
+  \node[font=\scriptsize] at ({(#2+#3)/2},-#1+0.5) {#5};}
+
+\title{ISE 555 HW 8}
+\author{Luke Pepin}
+\date{December 9 2026}
+
+\begin{document}
+\maketitle
+
+%----------------------------------------------------------------------
+\section*{Question 1}
+% Woodshop: branch and bound to the optimal integer solution.
+%   max z = 100x1 + 150x2 + 200x3 + 400x4
+%   s.t. 10x1 + 12x2 + 25x3 + 20x4 <= 5000
+%         2x1 +  4x2 +  8x3 + 12x4 <= 1500
+%        x1, x2, x3, x4 >= 0
+% NOTE: the handout prints the objective's last term as "400x3"; with a 4th
+% variable in both constraints it is almost certainly 400x4.
+% Draw the B&B tree; show (x1, x2, x3, x4) and z at every node.
+% Julia: Q1.jl
+
+
+
+%----------------------------------------------------------------------
+\clearpage
+\section*{Question 2}
+% Job shop, 2 products on 4 machines; minimize makespan.
+%   Product A machine order: 4, 2, 1, 3
+%   Product B machine order: 1, 2, 3, 4
+%   Times (machine 1, 2, 3, 4):  A = 2, 5, 3, 2   B = 3, 5, 2, 6
+% Write the LP (precedence + non-overlap with big-M), solve it, and give the
+% optimal sequence of tasks on each machine (Gantt chart).
+% Julia: Q2.jl
+
+
+
+%----------------------------------------------------------------------
+\clearpage
+\section*{Question 3}
+% Cutting stock: 100-inch sheets.
+%   Demand: 40 of 40 in, 60 of 24 in, 80 of 18 in. Minimize waste.
+% Julia: Q3.jl
+
+\subsection*{Part (A)}
+% How many patterns? Waste of each pattern (table).
+
+
+\subsection*{Part (B)}
+% Integer linear program.
+
+
+\subsection*{Part (C)}
+% Would the solution change if extra pieces could be kept in storage at no
+% cost for sale to other customers? If so, what would change?
+
+
+
+%----------------------------------------------------------------------
+\clearpage
+\section*{Question 4}
+% Day-hike knapsack, capacity 6 lb.
+%   Item           Value  Weight (lb)
+%   DSLR camera      25     4
+%   Binoculars       20     3
+%   Extra shoes      13     3
+%   Raingear         12     2
+%   Extra snacks      6     1
+% Julia: Q4.jl
+
+\subsection*{Part (A)}
+% Best solution by basic logic; explain reasoning.
+
+
+\subsection*{Part (B)}
+% Knapsack-style LP: full statement of the optimization problem.
+
+
+\subsection*{Part (C)}
+% Greedy solution, showing each step.
+
+
+\subsection*{Part (D)}
+% Optimal solution by dynamic programming, showing each step (tables).
+
+
+
+%----------------------------------------------------------------------
+\clearpage
+\section*{Question 5}
+% WRITING ASSIGNMENT: memo to the shop owner.
+% Lecture B&B example: optimal is 8 chairs and 3 tables per day; only the pine
+% constraint is active. Use this to propose cost-cutting measures.
+%   Chairs: 14 bf pine, 8 h labor, $35.  Tables: 26 bf pine, 15 bf mahogany, 3 h labor, $60.
+%   190 bf pine and 60 bf mahogany per day; 8 full-time and 7 half-time employees.
+
+\textbf{To:} Shop Owner\\
+\textbf{From:} Luke Pepin\\
+\textbf{Date:} December 9, 2026\\
+\textbf{Subject:}
+
+
+
+\end{document}

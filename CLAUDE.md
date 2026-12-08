@@ -19,7 +19,8 @@ Inbox/                      new scans, emptied by /process
 Notes/
   Lectures/YYYY-MM-DD/      scan.pdf, notes.tex, notes.pdf  (+ J-notes.pdf etc.)
   Reading/chNN/             same files, named by textbook chapter
-  Slides/unitNN.pdf         Dr. Houghton's slides for each unit
+  Slides/unitNN.pdf         Dr. Houghton's slides for each unit (+ unitNN-*-example.jl/.xlsx)
+  Units/unitNN.tex          textbook-style chapter written up from a unit's slides
 Homework/HWn/               handout.pdf, scan.pdf, main.tex, "Luke Pepin - ISE 555 HWn.pdf"  (+ J-HWn.pdf)
 Bhunia-Sahoo-Shaikh-2019-Advanced-Optimization-and-OR.pdf   the textbook, gitignored
 ```

@@ -1,0 +1,776 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{parskip}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage[most]{tcolorbox}
+\usepackage{tocloft}
+\setlength{\cftsecnumwidth}{2.6em}
+\setlength{\cftsubsecnumwidth}{3.2em}
+\usepackage[hidelinks]{hyperref}
+
+% Explanation added beyond Dr. Houghton's slides.
+\newenvironment{aside}{\begin{quote}\small\color{black!65}\textbf{Note.}\ }{\end{quote}}
+
+% Textbook-style numbering: Section 8.1, Definition 8.1, Example 8.1, ...
+\renewcommand{\thesection}{8.\arabic{section}}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}{Example}[section]
+\theoremstyle{remark}
+\newtheorem*{remark}{Remark}
+
+% Boxed procedure / key result
+\newtcolorbox{keybox}[1]{colback=blue!3, colframe=blue!45!black, fonttitle=\bfseries,
+  title={#1}, boxrule=0.6pt, arc=1mm, left=2mm, right=2mm}
+
+% Gantt charts: \gtask{row}{start}{end}{colour}{label}; row 1 is the top machine
+\newcommand{\gtask}[5]{%
+  \fill[#4] (#2,-#1+0.12) rectangle (#3,-#1+0.88);
+  \draw (#2,-#1+0.12) rectangle (#3,-#1+0.88);
+  \node[font=\scriptsize] at ({(#2+#3)/2},-#1+0.5) {#5};}
+\colorlet{jobA}{orange!70}
+\colorlet{jobB}{magenta!45}
+\colorlet{jobC}{green!55!black!45}
+
+\title{ISE 555 Unit 8\\\large Job Shop, Knapsack, Dynamic Programming,\\ and Integer Programming}
+\author{Luke Pepin\\\small Written up from Dr.\ Houghton's Unit 8 slides and examples}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{keybox}{Learning objectives}
+After this unit you should be able to:
+\begin{enumerate}[nosep]
+  \item Formulate a job shop scheduling problem with precedence and non-overlap (disjunctive) constraints, using big-$M$ and binary variables, and minimize the makespan.
+  \item Write the general and the 0--1 knapsack problem, and find a greedy solution.
+  \item Solve a knapsack problem with the dynamic programming recursion, building value tables and reading off the optimal solution.
+  \item Explain why rounding an LP solution can fail for integer programs, and solve a small integer program by branch and bound, drawing the tree and fathoming its branches.
+  \item Formulate a cutting stock problem by listing patterns and their scrap.
+  \item Solve integer programs numerically in Excel Solver and in Julia/JuMP.
+\end{enumerate}
+\end{keybox}
+
+\tableofcontents
+
+%======================================================================
+\section{Job Shop Problems}
+%======================================================================
+
+A \textbf{job shop} is a small manufacturing system that handles custom or semi-custom work, such as small to medium customer orders or batch jobs. In operations research, the \textbf{job shop problem} means scheduling tasks in this kind of environment. Each job is a sequence of tasks that must be done in a given order, and each task must be processed on a specific machine. The goal is usually to schedule the tasks so that all jobs finish as early as possible.
+
+\begin{definition}
+The \textbf{makespan} is the total time, including any idle time, from the start of the schedule until every task of every job is complete.
+\end{definition}
+
+Every job shop problem in this course follows three basic rules:
+\begin{enumerate}[nosep]
+  \item No task of a job can start until the previous task of that job is finished.
+  \item A machine can work on only one task at a time.
+  \item A task runs to completion once it starts (no interruptions).
+\end{enumerate}
+
+\subsection*{Example 8.1: Three jobs on three machines}
+
+Three jobs, labeled A, B, and C, each need two or three tasks. Each task is done on a specific machine (1, 2, or 3), as shown in Table~\ref{tab:jobshop}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{c cc cc cc}
+\toprule
+& \multicolumn{2}{c}{First task} & \multicolumn{2}{c}{Second task} & \multicolumn{2}{c}{Third task} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Job & Machine & Time & Machine & Time & Machine & Time \\
+\midrule
+A & 1 & 3 h & 2 & 2 h & 3 & 2 h \\
+B & 1 & 2 h & 3 & 1 h & 2 & 4 h \\
+C & 2 & 4 h & 3 & 3 h & \multicolumn{2}{c}{---} \\
+\bottomrule
+\end{tabular}
+\caption{Task sequence and processing times for Example 8.1.}
+\label{tab:jobshop}
+\end{table}
+
+For example, job A's first task runs on machine 1 for 3 hours, its second task on machine 2 for 2 hours, and its third on machine 3 for 2 hours.
+
+A schedule built by hand is shown in Figure~\ref{fig:gantt12}. It satisfies all three rules and has a makespan of 12 hours. \emph{Is 12 hours optimal?} To answer that we need a mathematical model.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=0.85cm, y=0.6cm]
+  \foreach \m in {1,2,3} \node[anchor=east, font=\small] at (-0.2,-\m+0.5) {Machine \m};
+  \draw[very thin, black!25] (0,-3) grid (13,0);
+  \gtask{1}{0}{2}{jobB}{B}  \gtask{1}{2}{5}{jobA}{A}
+  \gtask{2}{0}{4}{jobC}{C}  \gtask{2}{4}{8}{jobB}{B}  \gtask{2}{8}{10}{jobA}{A}
+  \gtask{3}{2}{3}{jobB}{B}  \gtask{3}{4}{7}{jobC}{C}  \gtask{3}{10}{12}{jobA}{A}
+  \foreach \t in {0,2,...,12} \node[font=\scriptsize, below] at (\t,-3) {\t};
+  \node[font=\small, below] at (6.5,-3.6) {time (hours)};
+  \draw[red, thick, dashed] (12,-3.1) -- (12,0.2) node[above, font=\scriptsize] {makespan 12};
+\end{tikzpicture}
+\caption{A feasible schedule for Example 8.1 with a makespan of 12 hours.}
+\label{fig:gantt12}
+\end{figure}
+
+\subsection{Formulating the job shop problem}
+
+\paragraph{Decision variables.} Let $t_{ij}$ be the \textbf{start time} of the $j$-th task of job $i$. In Example 8.1, $i=1$ is job A, $i=2$ is job B and $i=3$ is job C. (We could call them $x_{ij}$, but $t_{ij}$ makes it clear that the variables are times.)
+
+\paragraph{Precedence constraints.} Task 2 of job A cannot start until task 1 is finished, and task 1 takes 3 hours, so
+\[
+t_{12} \ge t_{11} + 3.
+\]
+In general, if $p_{ij}$ is the processing time of task $j$ of job $i$, then $t_{i,j+1} \ge t_{ij} + p_{ij}$. These constraints run along each \emph{row} of Table~\ref{tab:jobshop}.
+
+\paragraph{Non-overlap constraints.} A machine cannot work on two tasks at once. Machine 1 does the first task of both job A and job B. Either B goes first, or A goes first:
+\[
+t_{11} \ge t_{21} + 2 \quad \text{if } t_{21} < t_{11},
+\qquad\text{or}\qquad
+t_{21} \ge t_{11} + 3 \quad \text{if } t_{11} < t_{21}.
+\]
+These constraints run down each \emph{machine column} of the table.
+
+\begin{definition}
+A \textbf{disjunctive constraint} is a pair of constraints of which exactly one must hold (an exclusive ``or'').
+\end{definition}
+
+A linear program cannot say ``or'' directly. We handle it by \textbf{relaxing the inequality constraint}, a form of big-$M$:
+
+\begin{keybox}{Big-$M$ for a disjunctive constraint}
+\begin{enumerate}[nosep]
+  \item Create a binary variable for each case: $y_1 = 1$ if $t_{21} < t_{11}$ (B first) and $y_2 = 1$ if $t_{11} < t_{21}$ (A first).
+  \item Add a large number $M$ to each constraint so that it is switched off when its binary is 0:
+  \[
+    t_{11} + M(1 - y_1) \ge t_{21} + 2, \qquad t_{21} + M(1 - y_2) \ge t_{11} + 3.
+  \]
+  \item Require exactly one case to be active: $y_1 + y_2 = 1$.
+\end{enumerate}
+\end{keybox}
+
+When $y_1 = 1$ the first constraint is enforced as written. When $y_1 = 0$ its left side is increased by $M$, so it holds for any reasonable times and does nothing.
+
+\begin{aside}
+$M$ only needs to be larger than any time difference that can occur. The sum of all processing times (here $3+2+2+2+1+4+4+3 = 21$) always works, because no sensible schedule is longer than doing every task one after another. The course code uses $M = 100$. Very large values of $M$ can cause numerical trouble in solvers, so a tight $M$ is better practice.
+
+Since $y_2 = 1 - y_1$, you can also use a single binary per machine pair: $t_{11} + 3 \le t_{21} + M(1-y)$ and $t_{21} + 2 \le t_{11} + My$. This is the same model with half the binaries.
+\end{aside}
+
+\paragraph{Objective.} The makespan is the latest finishing time over the last task of every job. ``Minimize the maximum'' is not linear, so introduce a variable $z$ that must be at least every job's finishing time, and minimize $z$.
+
+\subsection{The complete model for Example 8.1}
+
+\textbf{Variables:} $t_{11}, t_{12}, t_{13}, t_{21}, t_{22}, t_{23}, t_{31}, t_{32} \ge 0$, binaries $y_1, \dots, y_{14} \in \{0,1\}$, and $z$.
+
+\textbf{Minimize} $z$, \textbf{subject to}
+
+\emph{Precedence:}
+\begin{align*}
+\text{job A:}&\quad t_{12} \ge t_{11} + 3, \quad t_{13} \ge t_{12} + 2\\
+\text{job B:}&\quad t_{22} \ge t_{21} + 2, \quad t_{23} \ge t_{22} + 1\\
+\text{job C:}&\quad t_{32} \ge t_{31} + 4
+\end{align*}
+
+\emph{Non-overlap} (one pair of tasks per line; the right column is the either/or written with big-$M$):
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+Machine & Tasks sharing it & Big-$M$ form \\
+\midrule
+1 & A1 (3 h), B1 (2 h) & $t_{11} + M(1-y_1) \ge t_{21}+2,\;\; t_{21} + M(1-y_2) \ge t_{11}+3,\;\; y_1+y_2=1$ \\
+2 & A2 (2 h), C1 (4 h) & $t_{31} + M(1-y_3) \ge t_{12}+2,\;\; t_{12} + M(1-y_4) \ge t_{31}+4,\;\; y_3+y_4=1$ \\
+2 & C1 (4 h), B3 (4 h) & $t_{23} + M(1-y_5) \ge t_{31}+4,\;\; t_{31} + M(1-y_6) \ge t_{23}+4,\;\; y_5+y_6=1$ \\
+2 & B3 (4 h), A2 (2 h) & $t_{12} + M(1-y_7) \ge t_{23}+4,\;\; t_{23} + M(1-y_8) \ge t_{12}+2,\;\; y_7+y_8=1$ \\
+3 & A3 (2 h), B2 (1 h) & $t_{22} + M(1-y_9) \ge t_{13}+2,\;\; t_{13} + M(1-y_{10}) \ge t_{22}+1,\;\; y_9+y_{10}=1$ \\
+3 & B2 (1 h), C2 (3 h) & $t_{32} + M(1-y_{11}) \ge t_{22}+1,\;\; t_{22} + M(1-y_{12}) \ge t_{32}+3,\;\; y_{11}+y_{12}=1$ \\
+3 & C2 (3 h), A3 (2 h) & $t_{13} + M(1-y_{13}) \ge t_{32}+3,\;\; t_{32} + M(1-y_{14}) \ge t_{13}+2,\;\; y_{13}+y_{14}=1$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\emph{Makespan bounds:} $z \ge t_{13} + 2,\quad z \ge t_{23} + 4,\quad z \ge t_{32} + 3$.
+
+\textbf{Size.} There are $8 + 14 + 1 = 23$ variables and $5$ precedence constraints, $14$ non-overlap inequalities, $7$ $y$-equalities and $3$ $z$-bounds, which is 29 constraints in all. That is too many to solve by hand, but a solver handles it easily.
+
+\begin{aside}
+To count the non-overlap pairs, look at each machine: a machine shared by $n$ tasks needs $\binom{n}{2}$ pairs. Machine 1 has 2 tasks (1 pair); machines 2 and 3 have 3 tasks each (3 pairs each). That gives 7 pairs, hence 14 big-$M$ inequalities and 7 equalities.
+\end{aside}
+
+\subsection{The optimal schedule}
+
+Solving the model (Julia/Cbc or Excel Solver) gives a makespan of \textbf{11 hours}, shown in Figure~\ref{fig:gantt11}. That is one hour shorter than the hand schedule, a saving of $1/12 \approx 8.3\%$.
+
+% CHANGED: slide says "Saved 8.25%"; (12-11)/12 = 8.33%
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=0.85cm, y=0.6cm]
+  \foreach \m in {1,2,3} \node[anchor=east, font=\small] at (-0.2,-\m+0.5) {Machine \m};
+  \draw[very thin, black!25] (0,-3) grid (13,0);
+  \gtask{1}{0}{3}{jobA}{A}  \gtask{1}{3}{5}{jobB}{B}
+  \gtask{2}{0}{4}{jobC}{C}  \gtask{2}{4}{6}{jobA}{A}  \gtask{2}{6}{10}{jobB}{B}
+  \gtask{3}{5}{6}{jobB}{B}  \gtask{3}{6}{9}{jobC}{C}  \gtask{3}{9}{11}{jobA}{A}
+  \foreach \t in {0,2,...,12} \node[font=\scriptsize, below] at (\t,-3) {\t};
+  \node[font=\small, below] at (6.5,-3.6) {time (hours)};
+  \draw[red, thick, dashed] (11,-3.1) -- (11,0.2) node[above, font=\scriptsize] {makespan 11};
+\end{tikzpicture}
+\caption{An optimal schedule for Example 8.1 (makespan 11 hours): $t_{11}=0$, $t_{12}=4$, $t_{13}=9$, $t_{21}=3$, $t_{22}=5$, $t_{23}=6$, $t_{31}=0$, $t_{32}=6$.}
+\label{fig:gantt11}
+\end{figure}
+
+\begin{aside}
+The optimum is not unique. Cbc also returns a schedule with $t_{11}=2,\ t_{12}=5,\ t_{13}=7,\ t_{21}=0,\ t_{22}=2,\ t_{23}=7,\ t_{31}=0,\ t_{32}=4$, which also ends at 11. Job B's three tasks alone take $2+1+4 = 7$ hours and machine 2 carries $2+4+4 = 10$ hours of work, so 10 is a lower bound on the makespan; the solver proves 11 is the best possible.
+\end{aside}
+
+\subsection{Why the binary variables matter}
+
+What happens if we drop the binary requirement and let $0 \le y_k \le 1$? The solver returns $y$ values that are ``close'' to binary, and all the other constraints are met. Is that acceptable?
+
+Look at machine 1, which handles task A1 (3 hours) and task B1 (2 hours).
+\begin{itemize}[nosep]
+  \item \emph{With} binary constraints: $t_{11} = 0$ and $t_{21} = 3$, so A1 runs first and $t_{21} \ge t_{11} + 3$ holds.
+  \item \emph{Without} binary constraints: $t_{11} = 0$ and $t_{21} = 0$. Both tasks run on machine 1 at the same time, which is impossible.
+\end{itemize}
+With fractional $y$, the term $M(1-y)$ is still large enough to switch off \emph{both} sides of the disjunction. So we need constraints on the variables that are more than simple bounds: they must be integers. That leads to integer programming (Section~\ref{sec:ip}).
+
+\subsection{Solving it in Julia}
+The course file \texttt{Notes/Slides/unit08-job-shop-example.jl} builds exactly this model. The key lines are:
+\begin{verbatim}
+@variable(m, y[i=1:14], Bin)        # binary: Bin.  Relaxed: y[i=1:14] >= 0
+M = 100
+@constraint(m, t11 + M*(1-y[1]) >= t21+2)
+@constraint(m, t21 + M*(1-y[2]) >= t11+3)
+@constraint(m, y[1]+y[2] == 1)
+@constraint(m, z >= t13+2)          # one makespan bound per job
+@objective(m, Min, z)
+\end{verbatim}
+Swapping \verb|Bin| for \verb|>= 0| (the commented-out line in the file) reproduces the overlapping solution above.
+
+\subsection*{Exercises 8.1}
+\begin{enumerate}[label=8.1.\arabic*]
+  \item Two jobs run on two machines. Job 1 uses machine 1 for 3 h, then machine 2 for 2 h. Job 2 uses machine 2 for 4 h, then machine 1 for 1 h. (a) Write all precedence and non-overlap constraints, using big-$M$ and binaries. (b) How many binary variables do you need in the slides' two-binary style? (c) Find the minimum makespan by reasoning, and draw the Gantt chart.
+  \item In Example 8.1, suppose job C gets a third task: machine 1 for 2 hours. List the new variable, the new precedence constraint, and every new non-overlap pair. What is the new variable and constraint count?
+  \item Explain in one or two sentences why the objective ``minimize $\max\{t_{13}+2,\ t_{23}+4,\ t_{32}+3\}$'' is written with an extra variable $z$ instead.
+\end{enumerate}
+
+%======================================================================
+\section{Knapsack Problems}
+%======================================================================
+
+\begin{definition}
+In a \textbf{knapsack problem} we are given several types of items, each with a value (reward) and a cost (weight). We choose how many of each to include so as to maximize the total reward without exceeding a cost limit.
+\end{definition}
+
+Some problems turn this around and minimize the weight (or cost) subject to a minimum value; cutting stock (Section~\ref{sec:cutting}) is one of these. The name comes from a knapsack (small backpack) that can hold a maximum weight: you want the combination of items that carries the most value. Either way, choosing the best collection while balancing ``good'' and ``bad'' attributes is the essence of knapsack problems.
+
+Examples of knapsack-style problems: cutting stock, bin packing, investment portfolio selection, and network routing.
+
+\subsection{The 0--1 knapsack problem}
+
+The most common formulation in systems engineering is the \textbf{0--1 knapsack problem}, where you take either one or none of each item. Let $x_i$ indicate whether item $i$ is taken, with reward $r_i$ and weight $w_i$, and let $w_{\max}$ be the capacity:
+\begin{keybox}{0--1 knapsack problem}
+\[
+\max\ \sum_i r_i x_i \qquad \text{s.t.}\quad \sum_i w_i x_i \le w_{\max}, \qquad x_i \in \{0,1\}.
+\]
+\end{keybox}
+In the \textbf{general (integer) knapsack}, $x_i$ can be any nonnegative integer instead of just 0 or 1.
+
+\subsection*{Example 8.2: A four-item 0--1 knapsack}
+Four items with capacity $w_{\max} = 20$:
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+Item $i$ & 1 & 2 & 3 & 4 \\
+\midrule
+Reward $r_i$ & 10 & 4 & 9 & 11 \\
+Weight $w_i$ & 3 & 8 & 9 & 8 \\
+Ratio $r_i/w_i$ & 3.33 & 0.50 & 1.00 & 1.38 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\[
+\max\ 10x_1 + 4x_2 + 9x_3 + 11x_4 \quad\text{s.t.}\quad 3x_1 + 8x_2 + 9x_3 + 8x_4 \le 20,\quad x_i \in \{0,1\}.
+\]
+The optimal solution is $(x_1^*, x_2^*, x_3^*, x_4^*) = (1, 0, 1, 1)$, which uses all 20 units of weight for a reward of 30. It can be solved in Excel or Julia (the course files \texttt{unit08-knapsack-example.xlsx} and \texttt{.jl}), where the only new idea is declaring the variables binary:
+\begin{verbatim}
+@variable(m, x[i=1:4], Bin)
+@objective(m, Max, sum(r.*x))
+@constraint(m, sum(w.*x) <= 20)
+\end{verbatim}
+
+\subsection{Greedy solutions}
+
+\begin{definition}
+A \textbf{greedy} heuristic builds a solution one item at a time, always taking the ``best'' remaining item that still fits, and never going back on a choice.
+\end{definition}
+
+The usual measure of ``best'' is the reward-to-weight ratio $r_i/w_i$ (value per unit of capacity), although you can also simply take the most valuable items first.
+
+\begin{keybox}{Greedy procedure (by ratio)}
+\begin{enumerate}[nosep]
+  \item Compute $r_i/w_i$ for every item and sort from largest to smallest.
+  \item Go down the list. Add an item if it fits in the remaining capacity; otherwise skip it.
+  \item Stop when the list is exhausted. Report the items, total weight and total reward.
+\end{enumerate}
+\end{keybox}
+
+For Example 8.2 the ratio order is $1, 4, 3, 2$. Take item 1 (weight 3), item 4 (weight 11 in total), and item 3 (weight 20 in total). Item 2 no longer fits. The greedy solution is $(1,0,1,1)$ with reward 30, which happens to be optimal.
+
+\textbf{Greedy is fast but not always optimal.} The slides' carry-on packing example (courtesy of Victoria Drake) shows this. The airline limit is 7000\,g, the bag itself weighs 1415\,g, so the items may weigh at most 5585\,g, while all the candidate items together weigh 7588\,g. Each item has a ``worth'' score. Taking the most valuable items first gives a total worth of 716 at 5572\,g. The true optimum has a worth of 757 at 5567\,g: it gives up the single most valuable (and heavy) item, a laptop, for many lighter items.
+
+\begin{aside}
+Greedy by ratio solves the \emph{LP relaxation} of the knapsack exactly, if you let the first item that does not fit go in fractionally. That fractional answer is an upper bound on the integer optimum, which is exactly the kind of bound branch and bound uses (Section~\ref{sec:bb}).
+\end{aside}
+
+\subsection*{Exercises 8.2}
+\begin{enumerate}[label=8.2.\arabic*]
+  \item Four items have rewards $(12, 10, 8, 6)$ and weights $(5, 4, 3, 2)$, with $w_{\max} = 10$. (a) Write the 0--1 knapsack model. (b) Find the greedy-by-ratio solution. (c) Find the optimal solution by checking combinations. Is greedy optimal?
+  \item Give a real example from engineering or everyday life that fits the knapsack form. Name the items, their ``reward'', their ``weight'' and the capacity.
+  \item In Example 8.2, raise $w_{\max}$ to 28. What do greedy and the optimum give now?
+\end{enumerate}
+
+%======================================================================
+\section{Dynamic Programming}
+%======================================================================
+
+The binary 0--1 knapsack can be solved with branch and bound, but that often takes nearly as much work as listing every combination. With 4 binary variables there are only $2^4 = 16$ combinations, which we could simply evaluate. With $n$ variables there are $2^n$, which grows very quickly, and both enumeration and branch and bound become slow.
+
+\textbf{Dynamic programming} (DP) works well on knapsack problems and on many integer programs. We apply it to a special class of problems:
+\begin{itemize}[nosep]
+  \item a single linear objective,
+  \item a single linear bound (capacity) constraint, and
+  \item integer constraints on the variables.
+\end{itemize}
+
+The idea is to build the solution up from smaller pieces: if we have already chosen some items, how does that constrain the rest? DP works this out \emph{from the last item back to the first}. The same idea is used in optimal control (steering an object toward a goal).
+
+\subsection{The dynamic programming recursion}
+
+Suppose we have a knapsack problem with $n$ item types (not necessarily 0--1). Assume we have already chosen amounts for the first $k-1$ items, $x_1, \dots, x_{k-1}$. They weigh $\sum_{i=1}^{k-1} w_i x_i$, so the remaining capacity is
+% CHANGED: slide had \sum w_i k_i (typo for w_i x_i)
+\[
+\gamma = w_{\max} - \sum_{i=1}^{k-1} w_i x_i .
+\]
+
+\begin{definition}
+The \textbf{value function} $V_k(\gamma)$ is the highest total reward that items $k, k+1, \dots, n$ can achieve with remaining capacity $\gamma$.
+\end{definition}
+
+Item $k$ is limited by the remaining capacity: we need $w_k x_k \le \gamma$, so
+\[
+0 \le x_k \le \left\lfloor \frac{\gamma}{w_k} \right\rfloor .
+\]
+Once we pick $x_k$, the remaining capacity for items $k+1,\dots,n$ is $\gamma - w_k x_k$, and the best they can do is $V_{k+1}(\gamma - w_k x_k)$. Choosing $x_k$ as well as possible gives the recursion.
+
+\begin{keybox}{Dynamic programming recursion}
+\[
+\underbrace{V_k(\gamma)}_{\text{value of } \{k,\dots,n\}}
+= \max_{0 \le x_k \le \lfloor \gamma / w_k \rfloor}
+\Big\{ \underbrace{r_k x_k}_{\text{value of } k} + \underbrace{V_{k+1}(\gamma - w_k x_k)}_{\text{value of } \{k+1,\dots,n\}} \Big\},
+\qquad V_{n+1}(\gamma) = 0 .
+\]
+For a \textbf{0--1 knapsack}, use the same recursion with $x_k \in \{0,1\}$ (and $x_k = 0$ whenever $w_k > \gamma$).
+\end{keybox}
+
+\begin{keybox}{DP procedure}
+\begin{enumerate}[nosep]
+  \item \textbf{Backward pass.} Start with $k = n$. Build a table of $V_n(\gamma)$ and the best $x_n^*$ for every $\gamma = 0, 1, \dots, w_{\max}$.
+  \item Move to $k = n-1, n-2, \dots, 2$, each time filling a table of $V_k(\gamma)$ and $x_k^*$ from the recursion and the table for $k+1$.
+  \item For $k = 1$ only $\gamma = w_{\max}$ is needed, since nothing has been chosen yet.
+  \item \textbf{Forward pass.} Read $x_1^*$ from the $k=1$ table, update $\gamma \leftarrow \gamma - w_1 x_1^*$, read $x_2^*$ from the $k=2$ table at that $\gamma$, and so on to $x_n^*$.
+\end{enumerate}
+\end{keybox}
+
+\subsection*{Example 8.3: A three-item integer knapsack}
+
+Three item types with amounts $x_1, x_2, x_3$ (any nonnegative integers) and capacity $w_{\max} = 8$:
+\begin{center}
+\begin{tabular}{cccc}
+\toprule
+Item & 1 & 2 & 3 \\
+\midrule
+Reward $r_i$ & 4 & 6 & 5 \\
+Weight $w_i$ & 3 & 8 & 5 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\paragraph{Intuition first.}
+\begin{itemize}[nosep]
+  \item Item 1 is the most ``efficient'' (ratio $4/3$). Taking only item 1 allows $x_1 = 2$ for a reward of 8.
+  \item Any of item 2 means $x_2 = 1$, which uses all the capacity, for a reward of 6.
+  \item Any of item 3 means $x_3 = 1$, which leaves room for one item 1, for a reward of 9.
+\end{itemize}
+So $(x_1, x_2, x_3) = (1, 0, 1)$ looks optimal. DP confirms this formally.
+
+\paragraph{Stage $k = 3$.} With only item 3 left, $V_3(\gamma) = 5\lfloor \gamma/5 \rfloor$: we can fit one item 3 once $\gamma \ge 5$.
+
+\paragraph{Stage $k = 2$.} The recursion is
+\[
+V_2(\gamma) = \max_{0 \le x_2 \le \lfloor \gamma/8 \rfloor} \big\{ 6x_2 + V_3(\gamma - 8x_2) \big\}.
+\]
+For $\gamma < 8$ the limit forces $x_2 = 0$, so $V_2(\gamma) = V_3(\gamma)$ for $\gamma = 0, \dots, 7$. For $\gamma = 8$ we may take $x_2 \in \{0, 1\}$:
+\[
+V_2(8) = \max\{ V_3(8),\ 6 + V_3(0) \} = \max\{5, 6\} = 6, \qquad x_2^* = 1.
+\]
+
+\paragraph{Stage $k = 1$.} Only $\gamma = 8$ is needed, because before item 1 nothing has been picked and the remaining capacity is the full $w_{\max}$. Now $\lfloor 8/3 \rfloor = 2$:
+\begin{align*}
+V_1(8) &= \max_{0 \le x_1 \le 2} \{ 4x_1 + V_2(8 - 3x_1) \}
+= \max\{ V_2(8),\ 4 + V_2(5),\ 8 + V_2(2) \}\\
+&= \max\{6, 9, 8\} = 9, \qquad x_1^* = 1.
+\end{align*}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{ccc}
+\toprule
+$\gamma$ & $V_3(\gamma)$ & $x_3^*$ \\
+\midrule
+0--4 & 0 & 0 \\
+5 & 5 & 1 \\
+6 & 5 & 1 \\
+7 & 5 & 1 \\
+8 & 5 & 1 \\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{ccc}
+\toprule
+$\gamma$ & $V_2(\gamma)$ & $x_2^*$ \\
+\midrule
+0--4 & 0 & 0 \\
+5 & 5 & 0 \\
+6 & 5 & 0 \\
+7 & 5 & 0 \\
+8 & 6 & 1 \\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{ccc}
+\toprule
+$\gamma$ & $V_1(\gamma)$ & $x_1^*$ \\
+\midrule
+8 & 9 & 1 \\
+\bottomrule
+\end{tabular}
+\caption{DP tables for Example 8.3 (rows $\gamma = 0,\dots,4$ are identical and are merged).}
+\end{table}
+
+\paragraph{Forward pass.}
+\begin{itemize}[nosep]
+  \item Table $k=1$: $x_1^* = 1$, so $\gamma = 8 - 3\cdot 1 = 5$.
+  \item Table $k=2$ at $\gamma = 5$: $x_2^* = 0$, so $\gamma$ stays $5$.
+  \item Table $k=3$ at $\gamma = 5$: $x_3^* = 1$.
+\end{itemize}
+The optimal solution is $(x_1^*, x_2^*, x_3^*) = (1, 0, 1)$ with reward $V_1(8) = 9$.
+
+\begin{aside}
+Why DP saves work: each table has at most $w_{\max}+1$ rows, and each row tries at most $\lfloor \gamma/w_k \rfloor + 1$ values of $x_k$. The work grows with $n \cdot w_{\max}$, not with $2^n$. The catch is that $w_{\max}$ must be a reasonably small integer.
+\end{aside}
+
+\subsection*{Exercises 8.3}
+\begin{enumerate}[label=8.3.\arabic*]
+  \item Solve by DP the integer knapsack with rewards $(5, 8, 11)$, weights $(2, 3, 5)$ and $w_{\max} = 7$. Show the tables for $k = 3, 2, 1$ and the forward pass.
+  \item Re-solve Example 8.2 (the four-item 0--1 knapsack, $w_{\max} = 20$) by DP. How many rows does each table need?
+  \item Explain why, at stage $k = 1$, only one row of the table is needed.
+\end{enumerate}
+
+%======================================================================
+\section{Integer Programming}
+\label{sec:ip}
+%======================================================================
+
+\begin{definition}
+An \textbf{integer program} (IP) is a linear program that requires the variables to take integer values. A \textbf{mixed-integer linear program} (MILP) requires only some of them to be integers. A \textbf{binary} (0--1) program restricts the variables to $\{0,1\}$.
+\end{definition}
+
+\subsection*{Example 8.4: A chairs-and-tables woodshop}
+
+A woodshop makes two items, chairs and tables.
+\begin{itemize}[nosep]
+  \item Chairs bring in \$35 each; tables bring in \$60 each.
+  \item A chair uses 14 board feet (bf) of pine. A table uses 26 bf of pine and 15 bf of mahogany.
+  \item A chair takes 8 hours of labor; a table takes 3 hours.
+  \item The shop employs 8 full-time (8 h/day) and 7 half-time (4 h/day) carpenters.
+  \item Each day 190 bf of pine and 60 bf of mahogany are available.
+\end{itemize}
+How many of each should be made per day? Let $x_1$ be chairs and $x_2$ tables.
+\begin{align*}
+\text{maximize}\quad & z = 35x_1 + 60x_2 \\
+\text{subject to}\quad & 8x_1 + 3x_2 \le (8\times 8) + (7 \times 4) = 92 && \text{(labor)}\\
+& 14x_1 + 26x_2 \le 190 && \text{(pine)}\\
+& 15x_2 \le 60 && \text{(mahogany)}\\
+& x_1, x_2 \ge 0, \quad x_1, x_2 \in \mathbb{Z}.
+\end{align*}
+
+The \textbf{LP relaxation} (drop the integer requirement) has optimum $(x_1, x_2) = (10.98, 1.40)$ with $z = 468.01$, where the labor and pine constraints are both active.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=11cm, height=6.5cm, xmin=0, xmax=14, ymin=0, ymax=5.5,
+  xlabel={$x_1$ (chairs)}, ylabel={$x_2$ (tables)}, axis lines=left,
+  xtick={0,2,...,14}, ytick={0,1,...,5}, clip=false]
+  \addplot[fill=blue!10, draw=black, thick] coordinates
+    {(0,0) (11.5,0) (10.976,1.398) (6.143,4) (0,4) (0,0)};
+  \foreach \i in {0,...,14} { \foreach \j in {0,...,5} {
+     \addplot[only marks, mark=*, mark size=0.9pt, black!60] coordinates {(\i,\j)}; } }
+  \addplot[only marks, mark=square*, mark size=2.5pt, red] coordinates {(10.976,1.398)};
+  \node[red, anchor=west, font=\scriptsize] at (axis cs:11.1,1.55) {LP: $(10.98,1.40)$, $z=468.0$};
+  \addplot[only marks, mark=*, mark size=2.8pt, blue!70!black] coordinates {(8,3)};
+  \node[blue!70!black, anchor=south west, font=\scriptsize] at (axis cs:8.1,3.05) {IP: $(8,3)$, $z=460$};
+  \node[font=\scriptsize, anchor=west] at (axis cs:11.4,0.5) {labor};
+  \node[font=\scriptsize, anchor=west] at (axis cs:9.6,2.45) {pine};
+  \node[font=\scriptsize] at (axis cs:3,4.3) {mahogany $x_2 \le 4$};
+\end{axis}
+\end{tikzpicture}
+\caption{Feasible region of Example 8.4. The dots are the integer points; only those in the shaded region are feasible for the IP.}
+\label{fig:woodshop}
+\end{figure}
+
+\subsection{Why not just round?}
+
+We want the best integer solution ``near'' the LP optimum.
+
+\begin{definition}
+The \textbf{duality gap} (as the slides call it) is the difference between the objective value of the non-integer (LP) optimum and that of an integer solution.
+\end{definition}
+
+\begin{aside}
+Most textbooks call this the \textbf{integrality gap} or \textbf{optimality gap}. ``Duality gap'' usually means the gap between a primal and its dual LP. Use whichever term Dr.\ Houghton uses on exams, but know both.
+\end{aside}
+
+\begin{itemize}[nosep]
+  \item Rounding down: $(10, 1)$ gives $z = 410$, a gap of 58.
+  \item Rounding $x_1$ up: $(11, 1)$ gives $z = 445$, a gap of 23. (Check: labor $88+3 = 91 \le 92$ and pine $154+26 = 180 \le 190$.)
+  \item The true integer optimum is $(8, 3)$ with $z = 460$, a gap of only 8, and it is \emph{not} next to the LP point.
+\end{itemize}
+
+Rounding is acceptable when the variables are large integers and there are no equality constraints. It is bad for binary variables (rounding 0.5 is meaningless) and for problems with equality constraints, where rounded points are often infeasible.
+
+\subsection{Cutting planes}
+
+There are two better approaches than rounding:
+\begin{enumerate}[nosep]
+  \item \textbf{Cutting planes}: ``cut off'' the corner of the feasible set that contains the fractional optimum, add the cut as a new constraint, and re-solve.
+  \item \textbf{Branch and bound}: repeatedly split the domain into pieces that exclude the fractional optimum.
+\end{enumerate}
+
+A \textbf{cut} is a new linear constraint that every feasible \emph{integer} point satisfies but the current fractional LP optimum violates. After adding it, the LP optimum moves; repeat until it lands on an integer point. Cutting planes are efficient, but good cuts are hard to find in higher dimensions.
+
+\begin{aside}
+The best-known systematic cuts are Gomory cuts, which are read directly off a row of the optimal simplex tableau. Modern solvers such as Cbc and Gurobi combine cuts with branch and bound (``branch and cut'').
+\end{aside}
+
+\subsection{Branch and bound}
+\label{sec:bb}
+
+Branch and bound for Example 8.4 starts from the LP relaxation $S_0$: $(x_1, x_2) = (10.98, 1.40)$, $z = 468.01$.
+
+\paragraph{Branch on $x_2$.} Since $x_2 = 1.40$ is fractional, split $S_0$ into two subproblems that both exclude it:
+\[
+S_1:\ S_0 \text{ with } x_2 \le 1, \qquad S_2:\ S_0 \text{ with } x_2 \ge 2.
+\]
+No integer point is lost, because there are no integers strictly between 1 and 2. Each subproblem is a \emph{branch}, and the added constraint \emph{bounds} it. The new corners may still be fractional, but we proceed:
+\begin{itemize}[nosep]
+  \item $S_1$: $(11.13, 1)$, $z = 449.38$.
+  \item $S_2$: $(9.86, 2)$, $z = 465$.
+\end{itemize}
+
+\paragraph{Continue with the better branch ($S_2$).} Branch on $x_1 = 9.86$, keeping $x_2 \ge 2$:
+\begin{itemize}[nosep]
+  \item $S_3$: $x_1 \le 9$, giving $(9, 2.46)$ with $z = 462.69$.
+  \item $S_4$: $x_1 \ge 10$. This is infeasible: $14(10) + 26(2) = 192 > 190$ violates the pine constraint. End this branch.
+\end{itemize}
+
+\paragraph{Branch $S_3$ on $x_2 = 2.46$,} keeping $x_1 \le 9$:
+\begin{itemize}[nosep]
+  \item $S_5$: $x_2 = 2$, giving $(9, 2)$ with $z = 435$. All integer, so end the branch.
+  \item $S_6$: $x_2 \ge 3$, giving $(8, 3)$ with $z = 460$. All integer, so end the branch.
+\end{itemize}
+
+\emph{Question from the slides: why is $x_2$ an equality in $S_5$?} Because $S_5$ sits below $S_2$ in the tree, it keeps $S_2$'s constraint $x_2 \ge 2$. The new branch adds $x_2 \le 2$, and together these force $x_2 = 2$.
+
+\paragraph{Finish.} The best integer solution found (the \textbf{incumbent}) is $S_6$ with $z = 460$. The only open branch left is $S_1$, and its LP value $449.38 < 460$. Because adding constraints can only make an LP worse, nothing inside $S_1$ can beat 460, so $S_1$ is ended as well. The optimal integer solution is $(x_1^*, x_2^*) = (8, 3)$, $z^* = 460$.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+  bb/.style={draw, rounded corners, align=center, font=\scriptsize, inner sep=3pt, fill=white},
+  edge/.style={-{Stealth[length=2mm]}, thick},
+  el/.style={font=\scriptsize, fill=white, inner sep=1pt},
+  level distance=18mm]
+  \node[bb] (s0) at (0,0) {$S_0$\\$(10.98,\ 1.40)$\\$z=468.01$};
+  \node[bb] (s1) at (-3.5,-2) {$S_1$\\$(11.13,\ 1)$\\$z=449.38$\\\textit{fathomed: bound}};
+  \node[bb] (s2) at (3.5,-2) {$S_2$\\$(9.86,\ 2)$\\$z=465$};
+  \node[bb] (s3) at (1.5,-4.2) {$S_3$\\$(9,\ 2.46)$\\$z=462.69$};
+  \node[bb] (s4) at (5.5,-4.2) {$S_4$\\\textit{infeasible}};
+  \node[bb] (s5) at (-0.5,-6.4) {$S_5$\\$(9,\ 2)$\\$z=435$\\\textit{integer}};
+  \node[bb, draw=blue!70!black, very thick] (s6) at (3.5,-6.4) {$S_6$\\$(8,\ 3)$\\$z=460$\\\textbf{optimal}};
+  \draw[edge] (s0) -- node[el] {$x_2 \le 1$} (s1);
+  \draw[edge] (s0) -- node[el] {$x_2 \ge 2$} (s2);
+  \draw[edge] (s2) -- node[el] {$x_1 \le 9$} (s3);
+  \draw[edge] (s2) -- node[el] {$x_1 \ge 10$} (s4);
+  \draw[edge] (s3) -- node[el] {$x_2 \le 2$} (s5);
+  \draw[edge] (s3) -- node[el] {$x_2 \ge 3$} (s6);
+\end{tikzpicture}
+\caption{Branch and bound tree for Example 8.4.}
+\label{fig:bbtree}
+\end{figure}
+
+\begin{keybox}{Branch and bound procedure}
+\begin{enumerate}[nosep]
+  \item Solve the linear program without integer requirements (the LP relaxation).
+  \item If the optimum is not all-integer, pick a fractional variable $x_j = v$ and split into two branches with $x_j \le \lfloor v \rfloor$ and $x_j \ge \lceil v \rceil$.
+  \item Solve each branch as an LP with its added constraint (and all its ancestors' constraints).
+  \item A branch ends (is \textbf{fathomed}) in one of three ways:
+  \begin{enumerate}[nosep, label=(\alph*)]
+    \item its LP is infeasible: \textbf{fathom by infeasibility};
+    \item its solution is all-integer, so it is a candidate optimum: \textbf{fathom by integrality};
+    \item its LP value is no better than an integer solution already found: \textbf{fathom by nonoptimality} (also called fathom by bound).
+  \end{enumerate}
+  \item If a branch is not fathomed, branch on it and continue. When every branch is fathomed, the best integer solution found is optimal.
+\end{enumerate}
+\end{keybox}
+
+Branch and bound works the same way for binary problems (branch with $x_j = 0$ and $x_j = 1$), and for MILPs, where only the integer variables are branched on.
+
+\begin{aside}
+For a \emph{minimization} problem, flip the bound test: a branch is fathomed by nonoptimality when its LP value is \emph{no lower} than the incumbent's. In either case, the LP value at a node is the best that any integer point below it could achieve.
+\end{aside}
+
+\subsection{Integer programs in Excel and Julia}
+
+\paragraph{Excel Solver.} Add a constraint for each variable that must be an integer, of the form \texttt{\$B\$3 = integer} (choose ``int'' in the constraint dialog; ``bin'' gives binary). Solver uses a fairly basic branch and bound and often has trouble converging; in practice you may need to relax how strictly the constraints are enforced (for example the integer optimality tolerance in Solver Options) to make it work well.
+
+\paragraph{Julia/JuMP.} Add \verb|Int| or \verb|Bin| to the variable declaration and use a MILP solver such as Cbc (the course files) or HiGHS:
+\begin{verbatim}
+using JuMP, Cbc
+m = Model(Cbc.Optimizer)
+@variable(m, x[i=1:2] >= 0, Int)
+@objective(m, Max, 35x[1] + 60x[2])
+@constraint(m, 8x[1] + 3x[2] <= 92)
+@constraint(m, 14x[1] + 26x[2] <= 190)
+optimize!(m)
+\end{verbatim}
+This is \texttt{unit08-integer-program-example.jl}. It omits the mahogany constraint, which is not active at the optimum, and returns $(8,3)$ with $z = 460$.
+
+\begin{aside}
+To see an LP relaxation at a node of the tree, remove \verb|Int| and add that node's branching constraints, e.g.\ \verb|@constraint(m, x[2] >= 2)| and \verb|@constraint(m, x[1] <= 9)| for $S_3$. Doing this for each node is a quick way to check a hand-drawn tree.
+\end{aside}
+
+\subsection{Cutting stock}
+\label{sec:cutting}
+
+The cutting stock problem came from the paper industry but applies to any material sold in standard sizes (rolls, sheets, pipe, lumber). Given rolls of a fixed width and orders for smaller widths, decide how to cut the rolls to fill the orders while \textbf{minimizing scrap}.
+
+\begin{definition}
+A \textbf{pattern} is one way of cutting a single stock roll into ordered widths. Its \textbf{scrap} (trim loss) is the leftover width that is too narrow to use.
+\end{definition}
+
+\subsection*{Example 8.5: 100-inch rolls}
+Rolls are 100 inches wide. Orders are 175 pieces of 18 in, 200 of 30 in and 150 of 45 in. For example, $\{45, 45\}$ is a pattern with 10 in of scrap, and $\{18, 30, 45\}$ is a pattern with 7 in of scrap.
+
+\paragraph{Step 1: list the patterns.} List every combination whose total width is at most 100 and that has no room left for another piece (otherwise you would just cut one more). There are seven:
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+Pattern $j$ & 45-in cuts & 30-in cuts & 18-in cuts & Scrap (in) \\
+\midrule
+1 & 2 & 0 & 0 & 10 \\
+2 & 1 & 1 & 1 & 7 \\
+3 & 1 & 0 & 3 & 1 \\
+4 & 0 & 3 & 0 & 10 \\
+5 & 0 & 2 & 2 & 4 \\
+6 & 0 & 1 & 3 & 16 \\
+7 & 0 & 0 & 5 & 10 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{aside}
+A systematic way to list them: go from the widest piece down. Fix the number of 45s (2, 1, 0), then for each the number of 30s that still fits, then fill the rest with 18s. Scrap is $100$ minus the total width cut. For example, pattern 6 is $30 + 3(18) = 84$, scrap 16; a fourth 18 would need 102 in.
+\end{aside}
+
+\paragraph{Step 2: the integer program.} Let $x_j$ be the number of rolls cut with pattern $j$.
+\begin{align*}
+\text{minimize}\quad & 10x_1 + 7x_2 + x_3 + 10x_4 + 4x_5 + 16x_6 + 10x_7 && \text{(total scrap, in)}\\
+\text{subject to}\quad & x_2 + 3x_3 + 2x_5 + 3x_6 + 5x_7 \ge 175 && \text{(18-inch)}\\
+& x_2 + 3x_4 + 2x_5 + x_6 \ge 200 && \text{(30-inch)}\\
+& 2x_1 + x_2 + x_3 \ge 150 && \text{(45-inch)}\\
+& x_j \ge 0, \quad x_j \in \mathbb{Z}.
+\end{align*}
+Each demand constraint reads down one column of the pattern table.
+
+\paragraph{Solution.} The solver gives $x_3 = 150$ and $x_5 = 100$ (all others 0): 250 rolls with $150(1) + 100(4) = 550$ in of scrap.
+
+\begin{remark}
+Look at what this plan actually produces: $150(3) + 100(2) = 650$ pieces of 18 in, against an order of 175. The objective counts only trim loss inside each pattern. Surplus pieces beyond the order are not counted as waste at all. Whether that is the right model depends on what happens to the extra pieces, so always check the surplus in each demand row of a cutting stock solution.
+\end{remark}
+
+\begin{aside}
+In the course file \texttt{unit08-cutting-stock-example.jl}, the 18-inch coefficient list is \verb|[0, 1, 3, 2, 0, 3, 5]|, which gives the 18-inch pieces of patterns 4 and 5 the wrong way round (pattern 4 has none and pattern 5 has two). It should be \verb|[0, 1, 3, 0, 2, 3, 5]|. Here both versions give the same optimal plan, because the 18-inch row is far from binding, but fix it before reusing the file.
+\end{aside}
+
+For real problems with many widths, the number of patterns explodes. \textbf{Column generation} is a method that generates only the useful patterns automatically, by solving a small knapsack problem to find each new pattern.
+
+\subsection*{Exercises 8.4}
+\begin{enumerate}[label=8.4.\arabic*]
+  \item Solve by branch and bound: $\max z = 5x_1 + 4x_2$ s.t.\ $x_1 + x_2 \le 5$, $10x_1 + 6x_2 \le 45$, $x_1, x_2 \ge 0$ and integer. Draw the tree and label how each branch is fathomed.
+  \item For Example 8.4, branch first on $x_1$ instead of $x_2$. Draw the tree. Do you reach the same optimum? Do you need more or fewer nodes?
+  \item A mill cuts 50-inch rolls into 20-inch and 15-inch pieces. Orders are 30 pieces of 20 in and 40 of 15 in. (a) List all patterns and their scrap. (b) Formulate the integer program. (c) Solve it and report the rolls used, the scrap, and any surplus pieces.
+  \item Give one reason why rounding the LP solution fails for binary variables, and one reason it fails for problems with equality constraints.
+\end{enumerate}
+
+%======================================================================
+\section{Chapter Summary}
+%======================================================================
+
+\begin{itemize}
+  \item \textbf{Job shop}: variables are task start times $t_{ij}$. Precedence constraints follow each job; non-overlap constraints are disjunctive (either/or) and are modeled with a big-$M$ and a pair of binaries summing to 1. Minimize the makespan through $z \ge$ each job's finish time. Without the binaries, tasks overlap.
+  \item \textbf{Knapsack}: maximize $\sum r_i x_i$ subject to $\sum w_i x_i \le w_{\max}$, with $x_i$ integer (general) or binary (0--1). Greedy by ratio is fast but not always optimal.
+  \item \textbf{Dynamic programming}: $V_k(\gamma) = \max_{x_k}\{ r_k x_k + V_{k+1}(\gamma - w_k x_k) \}$. Fill tables backward from $k=n$; read the answer forward from $k=1$ at $\gamma = w_{\max}$.
+  \item \textbf{Integer programs}: rounding the LP can be far from optimal or infeasible. Cutting planes add constraints that remove fractional corners. Branch and bound splits on a fractional variable and fathoms branches by infeasibility, integrality or bound.
+  \item \textbf{Cutting stock}: enumerate patterns and their scrap, then choose how many rolls of each pattern to cut to meet demand at minimum scrap. Watch the surplus.
+  \item \textbf{Software}: Excel Solver uses \texttt{int}/\texttt{bin} constraints; JuMP uses \verb|Int|/\verb|Bin| with Cbc or HiGHS.
+\end{itemize}
+
+\subsection*{Key terms}
+job shop, makespan, precedence constraint, non-overlap constraint, disjunctive constraint, big-$M$, knapsack problem, 0--1 knapsack, greedy heuristic, dynamic programming, value function, DP recursion, integer program, MILP, LP relaxation, duality (integrality) gap, cutting plane, branch and bound, fathoming, incumbent, cutting stock, pattern, scrap, column generation.
+
+%======================================================================
+\section*{Answers to Exercises}
+\addcontentsline{toc}{section}{Answers to Exercises}
+%======================================================================
+
+\textbf{8.1.1} (a) Precedence: $t_{12} \ge t_{11} + 3$, $t_{22} \ge t_{21} + 4$. Machine 1 (tasks $t_{11}$, 3 h and $t_{22}$, 1 h): $t_{11} + M(1-y_1) \ge t_{22} + 1$, $t_{22} + M(1-y_2) \ge t_{11} + 3$, $y_1 + y_2 = 1$. Machine 2 (tasks $t_{12}$, 2 h and $t_{21}$, 4 h): $t_{12} + M(1-y_3) \ge t_{21} + 4$, $t_{21} + M(1-y_4) \ge t_{12} + 2$, $y_3 + y_4 = 1$. Makespan: $z \ge t_{12} + 2$, $z \ge t_{22} + 1$. (b) 4 binaries (2 machine pairs). (c) Each job alone takes 5 h and machine 2 carries 6 h, so the makespan is at least 6. Achieve 6: machine 1 runs job 1 (0--3) then job 2 (4--5); machine 2 runs job 2 (0--4) then job 1 (4--6).
+
+\textbf{8.1.2} New variable $t_{33}$ with $t_{33} \ge t_{32} + 3$; machine 1 now has 3 tasks (A1, B1, C3), so add pairs (A1, C3) and (B1, C3): 4 more binaries. The makespan bound $z \ge t_{32}+3$ becomes $z \ge t_{33}+2$. Totals: $9 + 18 + 1 = 28$ variables; $6 + 18 + 9 + 3 = 36$ constraints.
+
+\textbf{8.1.3} The maximum of several expressions is not linear. Requiring $z \ge$ each expression and minimizing $z$ pushes $z$ down onto the largest one, which is linear.
+
+\textbf{8.2.1} (b) Ratios $2.4, 2.5, 2.67, 3$; greedy takes items 4, 3, 2 (weight 9; item 1 no longer fits) for a reward of 24. (c) Optimal is items 1, 3, 4 (weight 10) for a reward of 26. Greedy is not optimal.
+
+\textbf{8.2.3} Total weight of all four is 28, so both take everything: reward 34.
+
+\textbf{8.3.1} $V_3(\gamma) = 11$ for $\gamma \ge 5$, else 0. $V_2$: $\gamma = 0$--$2$: 0; $3, 4$: 8 ($x_2^*=1$); $5$: 11 ($x_2^*=0$); $6, 7$: 16 ($x_2^*=2$). $V_1(7) = \max\{16,\ 5+V_2(5),\ 10+V_2(3),\ 15+V_2(1)\} = \max\{16, 16, 18, 15\} = 18$ with $x_1^* = 2$. Forward: $\gamma = 3 \Rightarrow x_2^* = 1 \Rightarrow \gamma = 0 \Rightarrow x_3^* = 0$. Optimum $(2, 1, 0)$, reward 18.
+
+\textbf{8.3.2} Tables for $k = 4, 3, 2$ need rows $\gamma = 0, \dots, 20$ (21 rows); the $k=1$ table needs only $\gamma = 20$. The answer is $(1,0,1,1)$, reward 30.
+
+\textbf{8.3.3} Before item 1 nothing has been chosen, so the remaining capacity must be $w_{\max}$.
+
+\textbf{8.4.1} LP: $(3.75, 1.25)$, $z = 23.75$. Branch $x_1 \le 3$: $(3, 2)$, $z = 23$, integer (incumbent). Branch $x_1 \ge 4$: $(4, 0.83)$, $z = 23.33$; split on $x_2$: $x_2 \ge 1$ is infeasible ($10\cdot4 + 6 = 46 > 45$); $x_2 \le 0$ gives $(4.5, 0)$, $z = 22.5 < 23$, fathomed by bound. Optimum $(3, 2)$, $z = 23$.
+
+\textbf{8.4.2} Same optimum $(8,3)$, $z = 460$ (the optimum does not depend on branching order, but the tree size does).
+
+\textbf{8.4.3} (a) Patterns: $\{20, 20\}$ scrap 10; $\{20, 15, 15\}$ scrap 0; $\{15, 15, 15\}$ scrap 5. (b) $\min 10x_1 + 0x_2 + 5x_3$ s.t.\ $2x_1 + x_2 \ge 30$, $2x_2 + 3x_3 \ge 40$, $x_j \in \mathbb{Z}_{\ge 0}$. (c) $x_2 = 30$: 30 rolls, zero scrap, but 60 pieces of 15 in for an order of 40, a surplus of 20.
+
+\textbf{8.4.4} Binary: rounding 0.5 to 0 or 1 is arbitrary, and the result may violate other constraints. Equalities: a rounded point usually no longer satisfies an equality exactly, so it is infeasible.
+
+\end{document}
