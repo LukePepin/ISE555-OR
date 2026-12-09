@@ -4,14 +4,6 @@ using JuMP, Cbc
 
 m = Model(Cbc.Optimizer)
 
-# Data (handout):
-#   Item           Value  Weight (lb)
-#   DSLR camera      25     4
-#   Binoculars       20     3
-#   Extra shoes      13     3
-#   Raingear         12     2
-#   Extra snacks      6     1
-
 items = ["DSLR camera", "Binoculars", "Extra shoes", "Raingear", "Extra snacks"]
 r = [25, 20, 13, 12, 6]
 w = [4, 3, 3, 2, 1]
