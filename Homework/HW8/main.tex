@@ -45,6 +45,62 @@
 % Draw the B&B tree; show (x1, x2, x3, x4) and z at every node.
 % Julia: Q1.jl
 
+Let $x_1,\dots,x_4$ be the quantities of the four woodshop products. (The handout prints the objective's last term as ``$400x_3$''; with a fourth variable appearing in both constraints, this is read as $400x_4$.)
+
+Maximize: $Z = 100x_1+150x_2+200x_3+400x_4$
+
+Subject to:
+\begin{itemize}
+    \item $10x_1+12x_2+25x_3+20x_4 \le 5000$ (Material 1)
+    \item $2x_1+4x_2+8x_3+12x_4 \le 1500$ (Material 2)
+    \item $x_1,x_2,x_3,x_4 \ge 0$ and integer
+\end{itemize}
+
+\textbf{Julia/JuMP excerpt:}
+\begin{verbatim}
+@objective(m, Max, 100x[1]+150x[2]+200x[3]+400x[4])
+@constraint(m, 10x[1]+12x[2]+25x[3]+20x[4] <= 5000)
+\end{verbatim}
+
+The LP relaxation gives $(x_1,x_2,x_3,x_4) = (375,\ 0,\ 0,\ 62.5)$, $Z = 62{,}500$, with both constraints binding and only $x_4$ fractional, so we branch on it.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[level distance=15mm, scale=0.82, every node/.style={scale=0.82}]
+  \node[bb] (s0) at (0,0) {$S_0$\\$(375,\,0,\,0,\,62.5)$\\$z=62500$};
+  \node[bb] (s1) at (-3,-1.8) {$S_1$\\$(373,\,2.5,\,0,\,62)$\\$z=62475$};
+  \node[bb] (s2) at (4,-1.8) {$S_2$\\$(372,\,0,\,0,\,63)$\\$z=62400$\\\textit{integer}};
+  \node[bb] (s3) at (-6,-3.6) {$S_3$\\$(373.6,\,2,\,0,\,62)$\\$z=62460$};
+  \node[bb] (s4) at (-1,-3.6) {$S_4$\\$(372.6,\,3,\,0,\,61.9)$\\$z=62470$};
+  \node[bb] (s3a) at (-7.5,-5.4) {$S_{3a}$\\$(373,\,2,\,0.24,\,62)$\\$z=62448$\\\textit{bound}};
+  \node[bb] (s3b) at (-4.5,-5.4) {$S_{3b}$\\$(374,\,1.67,\,0,\,62)$\\$z=62450$\\\textit{bound}};
+  \node[bb] (s6) at (-2.5,-5.4) {$S_6$\\$(373,\,3,\,0,\,61.7)$\\$z=62430$\\\textit{bound}};
+  \node[bb] (s5) at (0.5,-5.4) {$S_5$\\$(372,\,3.75,\,0,\,61.75)$\\$z=62462.5$};
+  \node[bb, draw=blue!70!black, very thick] (s7) at (-0.5,-7.2) {$S_7$\\$(372,\,3,\,0,\,62)$\\$z=62450$\\\textbf{optimal}};
+  \node[bb] (s8) at (2.5,-7.2) {$S_8$\\$(371.8,\,4,\,0,\,61.7)$\\$z=62460$};
+  \node[bb] (s8a) at (1.5,-9) {$S_{8a}$\\$(371,\,5,\,0,\,61.5)$\\$z=62450$\\\textit{bound}};
+  \node[bb] (s8b) at (3.5,-9) {$S_{8b}$\\$(372,\,4,\,0,\,61.6)$\\$z=62440$\\\textit{bound}};
+
+  \draw[edge] (s0) -- node[el] {$x_4\le 62$} (s1);
+  \draw[edge] (s0) -- node[el] {$x_4\ge 63$} (s2);
+  \draw[edge] (s1) -- node[el] {$x_2\le 2$} (s3);
+  \draw[edge] (s1) -- node[el] {$x_2\ge 3$} (s4);
+  \draw[edge] (s3) -- node[el] {$x_1\le 373$} (s3a);
+  \draw[edge] (s3) -- node[el] {$x_1\ge 374$} (s3b);
+  \draw[edge] (s4) -- node[el] {$x_1\ge 373$} (s6);
+  \draw[edge] (s4) -- node[el] {$x_1\le 372$} (s5);
+  \draw[edge] (s5) -- node[el] {$x_2\le 3$} (s7);
+  \draw[edge] (s5) -- node[el] {$x_2\ge 4$} (s8);
+  \draw[edge] (s8) -- node[el] {$x_1\le 371$} (s8a);
+  \draw[edge] (s8) -- node[el] {$x_1\ge 372$} (s8b);
+\end{tikzpicture}
+\caption{Branch and bound tree for Question 1. $S_2$ is integer-feasible immediately ($Z=62400$); every other leaf is fathomed by bound once $S_7$'s incumbent $Z=62450$ is on hand, except $S_{3b}$ and $S_{8a}$, which tie it exactly.}
+\end{figure}
+
+\textbf{The optimal integer solution is $(x_1^*,x_2^*,x_3^*,x_4^*) = (372,\ 3,\ 0,\ 62)$, $Z^* = \$62{,}450$.}
+
+Every branch is fathomed by infeasibility, integrality, or bound, so the search is complete. The tree needs three levels of branching because the two material constraints are nearly parallel ($10$-to-$2$ versus $20$-to-$12$), so several nodes clear the incumbent by only a few dollars and can't be fathomed by bound right away.
+
 
 
 %----------------------------------------------------------------------
@@ -58,6 +114,54 @@
 % optimal sequence of tasks on each machine (Gantt chart).
 % Julia: Q2.jl
 
+Let $t_{P,m}$ be the start time of product $P\in\{A,B\}$'s task on machine $m$, and $Z$ the makespan. Processing times, read from the handout table by machine column: $p_{A,\cdot}=(2,5,3,2)$ and $p_{B,\cdot}=(3,5,2,6)$ for machines 1--4. Product A visits machines in order $4,2,1,3$; product B in order $1,2,3,4$. Every machine is shared by exactly one pair of tasks (A, B), so there are 4 disjunctive non-overlap pairs, handled with binary $y_m=1$ if B runs first on machine $m$ and $M=28$ (the sum of all processing times).
+
+Minimize: $Z$
+
+Subject to:
+\begin{itemize}
+    \item $t_{A,2}\ge t_{A,4}+2$, $t_{A,1}\ge t_{A,2}+5$, $t_{A,3}\ge t_{A,1}+2$ (A's precedence)
+    \item $t_{B,2}\ge t_{B,1}+3$, $t_{B,3}\ge t_{B,2}+5$, $t_{B,4}\ge t_{B,3}+2$ (B's precedence)
+    \item $t_{A,m}-t_{B,m} \ge p_{B,m}-M(1-y_m)$, $t_{B,m}-t_{A,m} \ge p_{A,m}-My_m$ for $m=1,\dots,4$ (Non-overlap)
+    \item $Z \ge t_{A,3}+3$, $Z \ge t_{B,4}+6$ (Makespan: last task of each product)
+    \item $t_{P,m} \ge 0$, $y_m \in \{0,1\}$ (Non-negativity, binary)
+\end{itemize}
+
+\textbf{Julia/JuMP excerpt:}
+\begin{verbatim}
+@constraint(m, t["A",2] >= t["A",4] + pA[4])
+@constraint(m, t["A",k] - t["B",k] >= pB[k] - M*(1 - y[k]))
+\end{verbatim}
+
+\textbf{The optimal makespan is $Z^* = 18$ hours}, with this schedule:
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+ & Machine 1 & Machine 2 & Machine 3 & Machine 4 \\
+\midrule
+A & $13$--$15$ & $8$--$13$ & $15$--$18$ & $0$--$2$ \\
+B & $0$--$3$ & $3$--$8$ & $8$--$10$ & $10$--$16$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+B runs first on machines 1, 2, 3; A runs first on machine 4. A finishes at 18 (the binding product); B finishes at 16.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=0.6cm, y=0.6cm]
+  \foreach \m in {1,2,3,4} \node[anchor=east, font=\small] at (-0.3,-\m+0.5) {Machine \m};
+  \draw[very thin, black!25] (0,-4) grid (18,0);
+  \gtask{1}{0}{3}{magenta!45}{B}   \gtask{1}{13}{15}{orange!70}{A}
+  \gtask{2}{3}{8}{magenta!45}{B}   \gtask{2}{8}{13}{orange!70}{A}
+  \gtask{3}{8}{10}{magenta!45}{B}  \gtask{3}{15}{18}{orange!70}{A}
+  \gtask{4}{0}{2}{orange!70}{A}    \gtask{4}{10}{16}{magenta!45}{B}
+  \foreach \t in {0,2,...,18} \node[font=\scriptsize, below] at (\t,-4) {\t};
+  \node[font=\small, below] at (9,-4.6) {time (hours)};
+  \draw[red, thick, dashed] (18,-4.1) -- (18,0.2) node[above, font=\scriptsize] {makespan 18};
+\end{tikzpicture}
+\caption{Optimal schedule for Question 2 (makespan 18 hours).}
+\end{figure}
+
 
 
 %----------------------------------------------------------------------
@@ -68,16 +172,40 @@
 % Julia: Q3.jl
 
 \subsection*{Part (A)}
-% How many patterns? Waste of each pattern (table).
-
+Listing every combination of 40-, 24-, and 18-inch pieces that fits in 100 inches and leaves no room for another piece of any size gives \textbf{9 patterns}:
+\begin{center}
+\begin{tabular}{ccccc}
+\toprule
+Pattern $j$ & 40-in cuts & 24-in cuts & 18-in cuts & Scrap (in) \\
+\midrule
+1 & 2 & 0 & 1 & 2 \\
+2 & 1 & 2 & 0 & 12 \\
+3 & 1 & 1 & 2 & 0 \\
+4 & 1 & 0 & 3 & 6 \\
+5 & 0 & 4 & 0 & 4 \\
+6 & 0 & 3 & 1 & 10 \\
+7 & 0 & 2 & 2 & 16 \\
+8 & 0 & 1 & 4 & 4 \\
+9 & 0 & 0 & 5 & 10 \\
+\bottomrule
+\end{tabular}
+\end{center}
 
 \subsection*{Part (B)}
-% Integer linear program.
+Let $x_j$ be the number of sheets cut with pattern $j$.
+\begin{align*}
+\text{minimize}\quad & 2x_1+12x_2+0x_3+6x_4+4x_5+10x_6+16x_7+4x_8+10x_9 && \text{(total scrap, in)}\\
+\text{subject to}\quad & 2x_1+x_2+x_3+x_4 \ge 40 && \text{(40-inch)}\\
+& 2x_2+x_3+4x_5+3x_6+2x_7+x_8 \ge 60 && \text{(24-inch)}\\
+& x_1+2x_3+3x_4+x_6+2x_7+4x_8+5x_9 \ge 80 && \text{(18-inch)}\\
+& x_j \ge 0,\quad x_j \in \mathbb{Z}.
+\end{align*}
+\textbf{The optimal plan uses only pattern 3, $x_3^* = 60$ (all other $x_j=0$): 60 rolls, 0 in of total scrap.} Pattern 3 alone has zero trim loss ($40+24+2(18)=100$ exactly), and it is the only zero-scrap pattern, so any scrap-minimizing plan must use it exclusively.
 
+Checking the surplus: this plan produces $60(1)=60$ pieces of 40 in (demand 40, surplus 20) and $60(2)=120$ pieces of 18 in (demand 80, surplus 40); the 24-inch demand is met exactly. The objective counts only trim loss inside each pattern, so this overproduction is invisible to it.
 
 \subsection*{Part (C)}
-% Would the solution change if extra pieces could be kept in storage at no
-% cost for sale to other customers? If so, what would change?
+No --- the optimal pattern selection does not change: $x_3=60$ is still the unique zero-scrap plan, and zero is already the best any plan can do. What changes is how to read the result. Without storage, the 20 extra 40-inch sheets and 40 extra 18-inch pieces are byproduct with no stated value. With free storage for resale, that same surplus becomes inventory the company can sell to other customers, so the plan is strictly better in practice than the objective value (0 in of scrap) alone suggests --- it also generates extra sellable product at no extra cost.
 
 
 
@@ -94,19 +222,77 @@
 % Julia: Q4.jl
 
 \subsection*{Part (A)}
-% Best solution by basic logic; explain reasoning.
-
+Reward-per-pound is a natural first check: camera $25/4=6.25$, binoculars $20/3\approx6.67$, shoes $13/3\approx4.33$, raingear $12/2=6$, snacks $6/1=6$. The binoculars are the single best use of weight. The camera is tempting (highest raw reward, 25), but at 4 lb it leaves only 2 lb of the 6 lb pack for everything else, worth at most the raingear (12), for a total of 37. Skipping the camera and taking the three lighter, high-ratio items instead --- binoculars, raingear, and snacks (weight $3+2+1=6$ lb, reward $20+12+6=38$) --- uses the whole capacity and beats that by 1. The heavy, lower-ratio shoes (13 for 3 lb) never look worthwhile next to the binoculars. So by basic logic, leave the camera and the shoes, bring everything else: reward 38.
 
 \subsection*{Part (B)}
-% Knapsack-style LP: full statement of the optimization problem.
-
+Let $x_1,\dots,x_5$ indicate camera, binoculars, shoes, raingear, snacks:
+\[
+\max\ 25x_1+20x_2+13x_3+12x_4+6x_5 \quad\text{s.t.}\quad 4x_1+3x_2+3x_3+2x_4+x_5 \le 6,\qquad x_i \in \{0,1\}.
+\]
 
 \subsection*{Part (C)}
-% Greedy solution, showing each step.
-
+Sort by ratio $r_i/w_i$: binoculars ($6.67$), camera ($6.25$), raingear and snacks (tied, $6$), shoes ($4.33$).
+\begin{enumerate}
+  \item Binoculars (w=3) fits in 6 lb: take it. Remaining capacity 3 lb, reward so far 20.
+  \item Camera (w=4) does not fit in 3 lb: skip.
+  \item Raingear (w=2) fits: take it. Remaining capacity 1 lb, reward so far 32.
+  \item Snacks (w=1) fit exactly: take them. Remaining capacity 0, reward so far 38.
+  \item Shoes (w=3) do not fit in 0 lb: skip. List exhausted.
+\end{enumerate}
+Greedy solution: binoculars + raingear + snacks, weight 6 lb, reward \textbf{38} --- in this case it happens to match the true optimum (Part D).
 
 \subsection*{Part (D)}
-% Optimal solution by dynamic programming, showing each step (tables).
+Index items $k=1,\dots,5$ as camera, binoculars, shoes, raingear, snacks, with $w_{\max}=6$. Backward pass, $V_k(\gamma)$ and $x_k^*$ for $\gamma = 0,\dots,6$:
+
+\begin{center}
+\small
+\begin{tabular}{cccccc}
+\toprule
+$\gamma$ & $V_5$ (snacks, $r{=}6,w{=}1$) & $x_5^*$ \\
+\midrule
+0 & 0 & 0 \\
+1--6 & 6 & 1 \\
+\bottomrule
+\end{tabular}
+\quad
+\begin{tabular}{ccc}
+\toprule
+$\gamma$ & $V_4$ (raingear, $r{=}12,w{=}2$) & $x_4^*$ \\
+\midrule
+0 & 0 & 0 \\
+1 & 6 & 0 \\
+2 & 12 & 1 \\
+3--6 & 18 & 1 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2mm}
+\begin{tabular}{cccccc}
+\toprule
+$\gamma$ & $V_3$ (shoes, $r{=}13,w{=}3$) & $x_3^*$ & $\quad\gamma$ & $V_2$ (binoculars, $r{=}20,w{=}3$) & $x_2^*$ \\
+\midrule
+0 & 0 & 0 & 0 & 0 & 0\\
+1 & 6 & 0 & 1 & 6 & 0\\
+2 & 12 & 0 & 2 & 12 & 0\\
+3 & 18 & 0 & 3 & 20 & 1\\
+4 & 19 & 1 & 4 & 26 & 1\\
+5 & 25 & 1 & 5 & 32 & 1\\
+6 & 31 & 1 & 6 & 38 & 1\\
+\bottomrule
+\end{tabular}
+\qquad
+\begin{tabular}{ccc}
+\toprule
+$\gamma$ & $V_1$ (camera, $r{=}25,w{=}4$) & $x_1^*$ \\
+\midrule
+6 (only row needed) & 38 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Forward pass.} $k=1$ at $\gamma=6$: $x_1^*=0$, $\gamma$ stays 6. $k=2$ at $\gamma=6$: $x_2^*=1$, $\gamma \leftarrow 6-3=3$. $k=3$ at $\gamma=3$: $x_3^*=0$, $\gamma$ stays 3. $k=4$ at $\gamma=3$: $x_4^*=1$, $\gamma \leftarrow 3-2=1$. $k=5$ at $\gamma=1$: $x_5^*=1$.
+
+Optimal: $(x_1,\dots,x_5)=(0,1,0,1,1)$ --- binoculars, raingear, snacks --- with $V_1(6) = \textbf{38}$, matching the greedy and logical solutions.
 
 
 
@@ -122,7 +308,19 @@
 \textbf{To:} Shop Owner\\
 \textbf{From:} Luke Pepin\\
 \textbf{Date:} December 9, 2026\\
-\textbf{Subject:}
+\textbf{Subject:} Unused labor and mahogany capacity in the current production plan
+
+At 8 chairs and 3 tables per day, we use all 190 board feet of pine available, but only 73 of the 92 labor-hours we schedule and only 45 of the 60 board feet of mahogany we buy. Pine is the only resource actually limiting production.
+
+Because pine is the sole binding constraint, scaling back labor or mahogany purchases to match what the plan actually uses would not change our output or our daily profit of \$460 at all --- it would only stop paying for capacity that goes unused.
+
+Two concrete changes:
+\begin{itemize}
+    \item \textbf{Mahogany:} cut the daily order from 60 to 45 board feet. We never touch the other 15.
+    \item \textbf{Labor:} trim scheduled hours from 92 to 73 per day --- for example, by reducing part-time staff --- since the extra 19 hours go unused regardless of staffing mix.
+\end{itemize}
+
+One resource should \emph{not} be cut: pine. It is the only constraint actually holding production back, so if we ever want to grow profit rather than cut costs, more pine is the one input worth paying for.
 
 
 

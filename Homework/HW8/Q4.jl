@@ -12,16 +12,19 @@ m = Model(Cbc.Optimizer)
 #   Raingear         12     2
 #   Extra snacks      6     1
 
-# TODO: r = [...] values, w = [...] weights
+items = ["DSLR camera", "Binoculars", "Extra shoes", "Raingear", "Extra snacks"]
+r = [25, 20, 13, 12, 6]
+w = [4, 3, 3, 2, 1]
 
-# TODO: binary variables
+@variable(m, x[1:5], Bin)
 
-# TODO: objective
+@objective(m, Max, sum(r[i]*x[i] for i in 1:5))
 
-# TODO: capacity constraint
+@constraint(m, sum(w[i]*x[i] for i in 1:5) <= 6)
 
 print(m)
 println("")
 optimize!(m)
 println()
 println("objective value: ", objective_value(m))
+println("chosen: ", [items[i] for i in 1:5 if value(x[i]) > 0.5])
