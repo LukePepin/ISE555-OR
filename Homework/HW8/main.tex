@@ -200,12 +200,10 @@ Let $x_j$ be the number of sheets cut with pattern $j$.
 & x_1+2x_3+3x_4+x_6+2x_7+4x_8+5x_9 \ge 80 && \text{(18-inch)}\\
 & x_j \ge 0,\quad x_j \in \mathbb{Z}.
 \end{align*}
-\textbf{The optimal plan uses only pattern 3, $x_3^* = 60$ (all other $x_j=0$): 60 rolls, 0 in of total scrap.} Pattern 3 alone has zero trim loss ($40+24+2(18)=100$ exactly), and it is the only zero-scrap pattern, so any scrap-minimizing plan must use it exclusively.
-
-Checking the surplus: this plan produces $60(1)=60$ pieces of 40 in (demand 40, surplus 20) and $60(2)=120$ pieces of 18 in (demand 80, surplus 40); the 24-inch demand is met exactly. The objective counts only trim loss inside each pattern, so this overproduction is invisible to it.
+\textbf{Solving numerically (Q3.jl) gives $x_3^* = 60$ (all other $x_j=0$): 60 rolls, 0 in of total scrap.} Pattern 3 is the only zero-scrap pattern, so this plan also produces 60 pieces of 40 in (20 extra), 120 of 18 in (40 extra), and exactly 60 of 24 in.
 
 \subsection*{Part (C)}
-No --- the optimal pattern selection does not change: $x_3=60$ is still the unique zero-scrap plan, and zero is already the best any plan can do. What changes is how to read the result. Without storage, the 20 extra 40-inch sheets and 40 extra 18-inch pieces are byproduct with no stated value. With free storage for resale, that same surplus becomes inventory the company can sell to other customers, so the plan is strictly better in practice than the objective value (0 in of scrap) alone suggests --- it also generates extra sellable product at no extra cost.
+No --- $x_3^*=60$ is still optimal, since zero scrap is already the best any plan can do. What changes is the extra 20 pieces of 40 in and 40 pieces of 18 in: without storage they're just byproduct, but with free storage they become inventory the company can sell to other customers at no added cost.
 
 
 
@@ -222,7 +220,7 @@ No --- the optimal pattern selection does not change: $x_3=60$ is still the uniq
 % Julia: Q4.jl
 
 \subsection*{Part (A)}
-Reward-per-pound is a natural first check: camera $25/4=6.25$, binoculars $20/3\approx6.67$, shoes $13/3\approx4.33$, raingear $12/2=6$, snacks $6/1=6$. The binoculars are the single best use of weight. The camera is tempting (highest raw reward, 25), but at 4 lb it leaves only 2 lb of the 6 lb pack for everything else, worth at most the raingear (12), for a total of 37. Skipping the camera and taking the three lighter, high-ratio items instead --- binoculars, raingear, and snacks (weight $3+2+1=6$ lb, reward $20+12+6=38$) --- uses the whole capacity and beats that by 1. The heavy, lower-ratio shoes (13 for 3 lb) never look worthwhile next to the binoculars. So by basic logic, leave the camera and the shoes, bring everything else: reward 38.
+Reward-per-pound: camera $6.25$, binoculars $6.67$, shoes $4.33$, raingear $6$, snacks $6$. Binoculars is the best use of weight, and the camera's weight crowds out too much of everything else to be worth its high raw reward. Best logical pick: binoculars, raingear, and snacks (weight 6 lb), reward 38.
 
 \subsection*{Part (B)}
 Let $x_1,\dots,x_5$ indicate camera, binoculars, shoes, raingear, snacks:
@@ -239,7 +237,7 @@ Sort by ratio $r_i/w_i$: binoculars ($6.67$), camera ($6.25$), raingear and snac
   \item Snacks (w=1) fit exactly: take them. Remaining capacity 0, reward so far 38.
   \item Shoes (w=3) do not fit in 0 lb: skip. List exhausted.
 \end{enumerate}
-Greedy solution: binoculars + raingear + snacks, weight 6 lb, reward \textbf{38} --- in this case it happens to match the true optimum (Part D).
+Greedy result: binoculars, raingear, snacks --- weight 6 lb, reward \textbf{38}.
 
 \subsection*{Part (D)}
 Index items $k=1,\dots,5$ as camera, binoculars, shoes, raingear, snacks, with $w_{\max}=6$. Backward pass, $V_k(\gamma)$ and $x_k^*$ for $\gamma = 0,\dots,6$:
@@ -305,22 +303,12 @@ Optimal: $(x_1,\dots,x_5)=(0,1,0,1,1)$ --- binoculars, raingear, snacks --- with
 %   Chairs: 14 bf pine, 8 h labor, $35.  Tables: 26 bf pine, 15 bf mahogany, 3 h labor, $60.
 %   190 bf pine and 60 bf mahogany per day; 8 full-time and 7 half-time employees.
 
-\textbf{To:} Shop Owner\\
-\textbf{From:} Luke Pepin\\
-\textbf{Date:} December 9, 2026\\
-\textbf{Subject:} Unused labor and mahogany capacity in the current production plan
+To Whom It May Concern,
 
-At 8 chairs and 3 tables per day, we use all 190 board feet of pine available, but only 73 of the 92 labor-hours we schedule and only 45 of the 60 board feet of mahogany we buy. Pine is the only resource actually limiting production.
+I noticed that at our optimal plan of 8 chairs and 3 tables per day, we use all 190 board feet of pine available, but only 73 of the 92 labor-hours we schedule and only 45 of the 60 board feet of mahogany we buy. Pine is the only resource actually limiting production, so cutting labor and mahogany back to match what we actually use would not change our output or our daily profit at all; it would just stop us paying for capacity we never touch. I'd recommend trimming the mahogany order to 45 board feet and scheduling closer to 73 labor hours per day. Pine should not be cut, since it is the only resource actually holding production back.
 
-Because pine is the sole binding constraint, scaling back labor or mahogany purchases to match what the plan actually uses would not change our output or our daily profit of \$460 at all --- it would only stop paying for capacity that goes unused.
-
-Two concrete changes:
-\begin{itemize}
-    \item \textbf{Mahogany:} cut the daily order from 60 to 45 board feet. We never touch the other 15.
-    \item \textbf{Labor:} trim scheduled hours from 92 to 73 per day --- for example, by reducing part-time staff --- since the extra 19 hours go unused regardless of staffing mix.
-\end{itemize}
-
-One resource should \emph{not} be cut: pine. It is the only constraint actually holding production back, so if we ever want to grow profit rather than cut costs, more pine is the one input worth paying for.
+Best,\\
+Luke Pepin
 
 
 
